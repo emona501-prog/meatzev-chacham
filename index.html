@@ -139,6 +139,10 @@ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 #updBar{position:fixed;top:calc(56px + var(--safe-t));left:10px;right:10px;z-index:40;background:#2e8b57;color:#fff;border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
 #updBar button{background:#fff;color:#2e8b57;border:0;border-radius:9px;padding:7px 12px;font-weight:700}
 header .logo{width:30px;height:30px;border-radius:50%}
+.qrow{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}.qrow>img,.qrow .qph{width:56px;height:56px;border-radius:10px;object-fit:contain;background:#fff;border:1px solid var(--line);flex:none;display:flex;align-items:center;justify-content:center;color:#b5a999}
+.qqty{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}.qqty button{border:0;background:none;width:32px;height:34px;font-size:18px}.qqty input{width:44px;border:0;text-align:center;padding:6px 0;margin:0;border-radius:0}
+.qx{border:0;background:none;color:#b5a999;font-size:15px;padding:4px}
+.qsum{display:flex;align-items:center;gap:8px;padding:6px 0}.qsum>span:first-child,.qsum>b:first-child{flex:1}.qsum select,.qsum input{margin:0}
 #print{display:none}
 @media print{
   header,nav.tabs,main,.modal,.toast{display:none!important}
@@ -166,9 +170,10 @@ header .logo{width:30px;height:30px;border-radius:50%}
   <button data-tab="settings"><b>⚙️</b>הגדרות</button>
 </nav>
 <div id="print"></div>
-<script src="rules.js?v=1.1.7"></script>
-<script src="app.js?v=1.1.7"></script>
-<script src="plan.js?v=1.1.7"></script>
+<script src="rules.js?v=1.1.8"></script>
+<script src="app.js?v=1.1.8"></script>
+<script src="plan.js?v=1.1.8"></script>
+<script src="quote.js?v=1.1.8"></script>
 <script>
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}
 </script>

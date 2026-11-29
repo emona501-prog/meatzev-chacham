@@ -2,7 +2,7 @@
 // מעצב חכם — אפליקציית סקיצות לעיצוב פנים והום סטיילינג
 // חי אפליקציות
 // =====================================================================
-const APP_VERSION = '1.1.7';
+const APP_VERSION = '1.1.8';
 const DEFAULT_MODEL = 'gemini-2.5-flash-image';
 // רמות איכות להדמיה — לכל רמה רשימת מודלים לפי סדר (אם גוגל מחליפה שם, עוברים לבא / למה שגוגל ממליצה)
 const TIERS = {
@@ -133,7 +133,7 @@ const proj = (id) => S.projects.find(p => p.id === (id || V.projectId));
 const room = () => proj()?.rooms.find(r => r.id === V.roomId);
 
 // ↩ היסטוריית ניווט: "חזור" תמיד מחזיר צעד אחד אחורה (גם כפתור החזרה של הטלפון)
-const NAV = []; const NAVK = ['tab', 'projectId', 'roomId', 'roomTab', 'planOpen', 'catFilter', 'subFilter'];
+const NAV = []; const NAVK = ['tab', 'projectId', 'roomId', 'roomTab', 'planOpen', 'quoteOpen', 'catFilter', 'subFilter'];
 const navSnap = () => Object.fromEntries(NAVK.map(k => [k, V[k]]));
 function go(patch) { const before = navSnap(); if (NAVK.some(k => k in patch && patch[k] !== V[k])) { NAV.push(before); if (NAV.length > 60) NAV.shift(); } Object.assign(V, patch); if (V.tab !== 'catalog') { V.selMode = false; const sb = document.getElementById('selBar'); if (sb) sb.remove(); } render(); window.scrollTo(0, 0); }
 // מעבר בתוך אותו מסך (למשל בחירת קטגוריה) — בלי לקפוץ למעלה
@@ -142,7 +142,7 @@ async function stay(patch) { const y = window.scrollY; Object.assign(V, patch); 
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
-  go({ tab: b.dataset.tab, projectId: null, roomId: null, planOpen: false });
+  go({ tab: b.dataset.tab, projectId: null, roomId: null, planOpen: false, quoteOpen: false });
 });
 function goBack() {
   // קודם סוגרים את מה שפתוח מעל המסך (חלון, הגדלה, ספר, תלת־ממד…)
@@ -175,6 +175,7 @@ async function render() {
   if (V.tab === 'projects') {
     if (V.planOpen && proj()) return Plan.open(app, proj());
     if (V.roomId && room()) return renderRoom(app);
+    if (V.quoteOpen && V.projectId && proj()) return renderQuote(app);
     if (V.projectId && proj()) return renderProject(app);
     return renderProjects(app);
   }
@@ -248,6 +249,8 @@ function renderProject(app) {
       ${(p.picks || []).length ? `<div class="picks" id="picks">${p.picks.map(id => { const it = S.catalog.find(x => x.id === id); return it ? `<div class="pk" data-id="${id}"><img data-th="${id}"><button data-rm="${id}">✕</button><span>${esc(it.name)}</span></div>` : ''; }).join('')}</div>
         <button class="btn full" id="designPicks" style="margin-top:10px">🎨 השלב הבא: לשלב את המוצרים בחדר ›</button>
         <button class="btn sec full" id="tryPicks" style="margin-top:8px">📸 לנסות אצלי — להניח על תמונה ולהזיז ביד</button>` : `<div class="muted" style="margin-top:8px">בוחרים מוצרים ב"דפדוף בקטלוג" (⭐), ואז ממשיכים מכאן לעיצוב החדר.</div>`}</div>
+    <div class="card list-item" id="openQuote"><div class="ic">💰</div><div class="grow"><b>הצעת מחיר ורשימת קניות</b>
+      <div class="muted">${(() => { const D = quoteData(p); return D.count ? `${D.count} פריטים · סה"כ ${nis(D.total)}${D.missing ? ` · ל-${D.missing} חסר מחיר` : ''}` : 'סיכום אוטומטי של המוצרים, PDF ממותג ללקוח ושליחה בוואטסאפ'; })()}</div></div><span class="muted">‹</span></div>
     <div class="row" style="margin:6px 0 10px"><h2 class="grow" style="margin:0">חדרים</h2><button class="btn" id="newR">+ חדר</button></div>
     ${p.rooms.length ? p.rooms.map(r => {
       const c = catOf(r.cat);
@@ -256,6 +259,7 @@ function renderProject(app) {
     }).join('') : `<div class="empty"><b>📐</b>מוסיפים חדר, מגדירים מידות ומעלים תמונה.</div>`}`;
   app.querySelectorAll('[data-cover]').forEach(async el => { const id = el.dataset.cover; if (id) { const d = await getImg(id); if (d) el.innerHTML = `<img src="${d}">`; } });
   app.querySelectorAll('.list-item[data-id]').forEach(el => el.onclick = () => go({ roomId: el.dataset.id, roomTab: 'design' }));
+  $('#openQuote').onclick = () => go({ quoteOpen: true });
   $('#newR').onclick = () => roomForm();
   $('#browseP').onclick = () => flipbook(S.catalog.slice().sort((a, b) => (R().catCats.indexOf(a.cat) - R().catCats.indexOf(b.cat)) || (b.updated || 0) - (a.updated || 0)), 0, p.id);
   app.querySelectorAll('[data-th]').forEach(async im => { const it = S.catalog.find(x => x.id === im.dataset.th); if (!it) return; im.src = it.th || await getImg(it.img) || await Sync.fetchImg(it.img) || ''; });
@@ -2886,6 +2890,6 @@ async function doUpdate() {
   try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch {}
   try { const regs = await navigator.serviceWorker?.getRegistrations(); for (const r of regs || []) await r.unregister(); } catch {}
   // מושכים מחדש את כל הקבצים מהשרת, בלי זיכרון מטמון של הדפדפן
-  try { await Promise.all(['./', 'index.html', 'app.js', 'rules.js', 'plan.js', 'sw.js', 'manifest.webmanifest', 'version.json', 'media/logo.png', 'apple-touch-icon.png'].map(u => fetch(u, { cache: 'reload' }).catch(() => {}))); } catch {}
+  try { await Promise.all(['./', 'index.html', 'app.js', 'rules.js', 'plan.js', 'quote.js', 'sw.js', 'manifest.webmanifest', 'version.json', 'media/logo.png', 'apple-touch-icon.png'].map(u => fetch(u, { cache: 'reload' }).catch(() => {}))); } catch {}
   location.replace(location.pathname + '?v=' + Date.now());
 }
