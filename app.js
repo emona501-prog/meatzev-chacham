@@ -2,7 +2,7 @@
 // מעצב חכם — אפליקציית סקיצות לעיצוב פנים והום סטיילינג
 // חי אפליקציות
 // =====================================================================
-const APP_VERSION = '1.1.8';
+const APP_VERSION = '1.1.9';
 const DEFAULT_MODEL = 'gemini-2.5-flash-image';
 // רמות איכות להדמיה — לכל רמה רשימת מודלים לפי סדר (אם גוגל מחליפה שם, עוברים לבא / למה שגוגל ממליצה)
 const TIERS = {
@@ -169,6 +169,7 @@ function setHeader(title, back) {
 }
 
 async function render() {
+  applyAdv(); if (!isAdv() && V.tab === 'rules') V.tab = 'projects';
   if (V.tab === 'catalog') { clearTimeout(render.ct); render.ct = setTimeout(ensureCuts, 4000); }
   const app = $('#app');
   if (!V.planOpen) document.body.classList.remove('planfs', 'toolsOpen', 'propsOpen');
@@ -202,16 +203,20 @@ function modal(title, html, onMount) {
 function renderProjects(app) {
   setHeader('מעצב חכם', false);
   const list = S.projects.slice().sort((a, b) => b.updated - a.updated);
-  app.innerHTML = `
+  app.innerHTML = quickHomeHTML() + `
     <div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">הפרויקטים שלי</h2>
-    <button class="btn" id="newP">+ פרויקט חדש</button></div>
+    <button class="btn sec" id="newP">+ פרויקט חדש</button></div>
     ${list.length ? list.map(p => `
       <div class="card list-item" data-id="${p.id}">
         <div class="ic">🏠</div>
         <div class="grow"><b>${esc(p.name)}</b>
           <div class="muted">${p.rooms.length} חדרים · עודכן ${fmtDate(p.updated)}${p.client ? ' · ' + esc(p.client) : ''}</div></div>
         <span class="muted">‹</span>
-      </div>`).join('') : `<div class="empty"><b>🏡</b>עוד אין פרויקטים.<br>לוחצים על "פרויקט חדש" כדי להתחיל.</div>`}`;
+      </div>`).join('') : `<div class="empty"><b>🏡</b>עוד אין פרויקטים.<br>מתחילים ב"עיצוב מהיר", או פותחים פרויקט מסודר.</div>`}
+    <label class="card" style="display:flex;gap:10px;align-items:center;margin-top:12px;cursor:pointer"><input type="checkbox" id="advT" style="width:auto;margin:0" ${isAdv() ? 'checked' : ''}>
+      <span class="grow"><b>🛠️ מצב מתקדם</b><div class="muted" style="font-size:12px">תוכנית הבית, תלת־ממד, ספר הכללים, מידות וייצוא DXF</div></span></label>`;
+  quickHomeBind(app);
+  $('#advT').onchange = e => { setAdv(e.target.checked); toast(e.target.checked ? 'מצב מתקדם פעיל — הכלים המקצועיים מוצגים' : 'מצב פשוט — הכלים המתקדמים מוסתרים'); render(); };
   $('#newP').onclick = () => projectForm();
   app.querySelectorAll('[data-id]').forEach(el => el.onclick = () => go({ projectId: el.dataset.id }));
 }
@@ -242,8 +247,8 @@ function renderProject(app) {
         <button class="btn sec sm" id="printP">📄 הכנה לדפוס</button>
         <button class="btn sec sm" id="shareP">📤 גיבוי הפרויקט</button>
         <button class="btn danger sm" id="delP">מחיקה</button></div></div>
-    <div class="card list-item" id="openPlan"><div class="ic">📐</div><div class="grow"><b>תוכנית הבית</b>
-      <div class="muted">${p.plan?.walls?.length ? `${p.plan.walls.length} קירות · ${p.plan.openings.length} פתחים${p.plan.original ? ' · יש מצב קיים' : ''}` : 'סרטוט, תלת־ממד, ייצוא לאוטוקאד'}</div></div><span class="muted">‹</span></div>
+${isAdv() ? `    <div class="card list-item" id="openPlan"><div class="ic">📐</div><div class="grow"><b>תוכנית הבית</b>
+      <div class="muted">${p.plan?.walls?.length ? `${p.plan.walls.length} קירות · ${p.plan.openings.length} פתחים${p.plan.original ? ' · יש מצב קיים' : ''}` : 'סרטוט, תלת־ממד, ייצוא לאוטוקאד'}</div></div><span class="muted">‹</span></div>` : ''}
     <div class="card"><div class="row"><div class="grow"><b>🧺 אוסף הפרויקט</b> <span class="muted">(${(p.picks || []).length})</span>
       <div class="muted">המוצרים שבחרתם לפרויקט — נכנסים אוטומטית לכל עיצוב</div></div><button class="btn sec sm" id="browseP">📖 דפדוף בקטלוג</button></div>
       ${(p.picks || []).length ? `<div class="picks" id="picks">${p.picks.map(id => { const it = S.catalog.find(x => x.id === id); return it ? `<div class="pk" data-id="${id}"><img data-th="${id}"><button data-rm="${id}">✕</button><span>${esc(it.name)}</span></div>` : ''; }).join('')}</div>
@@ -265,7 +270,7 @@ function renderProject(app) {
   app.querySelectorAll('[data-th]').forEach(async im => { const it = S.catalog.find(x => x.id === im.dataset.th); if (!it) return; im.src = it.th || await getImg(it.img) || await Sync.fetchImg(it.img) || ''; });
   app.querySelectorAll('.pk').forEach(el => el.onclick = (e) => { if (e.target.dataset.rm) return; const it = S.catalog.find(x => x.id === el.dataset.id); if (it) flipbook([it], 0, p.id); });
   app.querySelectorAll('[data-rm]').forEach(bt => bt.onclick = () => { p.picks = (p.picks || []).filter(x => x !== bt.dataset.rm); p.updated = Date.now(); save(); render(); });
-  $('#openPlan').onclick = () => go({ planOpen: true });
+  if ($('#openPlan')) $('#openPlan').onclick = () => go({ planOpen: true });
   if ($('#designPicks')) $('#designPicks').onclick = () => designWithPicks(p);
   if ($('#tryPicks')) $('#tryPicks').onclick = () => tryAtHome(p.picks || []);
   $('#editP').onclick = () => projectForm(p);
@@ -347,7 +352,7 @@ async function renderRoom(app) {
       <button class="btn sec sm" id="editR">עריכה</button></div></div>
     <div class="seg">
       <button data-rt="design" class="${V.roomTab === 'design' ? 'on' : ''}">🎨 עיצוב</button>
-      <button data-rt="checks" class="${V.roomTab === 'checks' ? 'on' : ''}">📏 מידות וכללים</button>
+      ${isAdv() ? `<button data-rt="checks" class="${V.roomTab === 'checks' ? 'on' : ''}">📏 מידות וכללים</button>` : ''}
       <button data-rt="notes" class="${V.roomTab === 'notes' ? 'on' : ''}">📝 הערות</button>
     </div><div id="rbody"></div>`;
   app.querySelectorAll('[data-rt]').forEach(b => b.onclick = () => { V.roomTab = b.dataset.rt; renderRoom(app); });
@@ -2529,6 +2534,7 @@ function renderSettings(app) {
       <div style="height:8px"></div><button class="btn full" id="updNow">🔄 בדיקת עדכון ועדכון עכשיו</button>
       <div class="muted" style="margin-top:6px">מעדכן את האפליקציה, הסרטונים והאייקון. הפרויקטים והקטלוג לא נמחקים.</div></div>
     <div class="card"><h3>📄 הדפסה</h3>
+      <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="advS" style="width:auto" ${isAdv() ? 'checked' : ''}> 🛠️ מצב מתקדם — תוכנית הבית, תלת־ממד, ספר הכללים, מידות ו-DXF</label>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="pn" style="width:auto" ${st.printNotes ? 'checked' : ''}> להדפיס הערות בתיק הפרויקט</label></div>
     <div class="card"><h3>📋 רשימות לעריכה</h3>
       <label>קטגוריות בקטלוג</label>
@@ -2567,6 +2573,7 @@ function renderSettings(app) {
   $('#showK').onclick = () => { const k = $('#key'); k.style.webkitTextSecurity = k.style.webkitTextSecurity === 'none' ? 'disc' : 'none'; };
   $('#model').onchange = e => { st.model = e.target.value.trim() || DEFAULT_MODEL; st.aiUpdated = Date.now(); save(); Sync.pushAI(); };
   $('#pn').onchange = e => { st.printNotes = e.target.checked; save(); };
+  $('#advS').onchange = e => { setAdv(e.target.checked); };
   $('#inLogo').onchange = e => { st.introLogo = e.target.checked; save(); };
   $('#inPres').onchange = e => { st.introPresenter = e.target.checked; save(); };
   $('#playIntro').onclick = () => playIntro(true);
@@ -2890,6 +2897,6 @@ async function doUpdate() {
   try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch {}
   try { const regs = await navigator.serviceWorker?.getRegistrations(); for (const r of regs || []) await r.unregister(); } catch {}
   // מושכים מחדש את כל הקבצים מהשרת, בלי זיכרון מטמון של הדפדפן
-  try { await Promise.all(['./', 'index.html', 'app.js', 'rules.js', 'plan.js', 'quote.js', 'sw.js', 'manifest.webmanifest', 'version.json', 'media/logo.png', 'apple-touch-icon.png'].map(u => fetch(u, { cache: 'reload' }).catch(() => {}))); } catch {}
+  try { await Promise.all(['./', 'index.html', 'app.js', 'rules.js', 'plan.js', 'quote.js', 'quick.js', 'sw.js', 'manifest.webmanifest', 'version.json', 'media/logo.png', 'apple-touch-icon.png'].map(u => fetch(u, { cache: 'reload' }).catch(() => {}))); } catch {}
   location.replace(location.pathname + '?v=' + Date.now());
 }
