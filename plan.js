@@ -45,6 +45,8 @@ const FURN = {
     svg: (w, d) => R(6, 0, w - 12, d) + R(6, 0, w - 12, 8) + R(0, 8, 6, d - 14) + R(w - 6, 8, 6, d - 14) },
   armchairR:{ name: 'כורסה מעוגלת', cat: 'סלון', w: 85, d: 80, h: 78, c3: 0x9c8f80,
     svg: (w, d) => `<path d="M3,0 H${w - 3} Q${w},0 ${w},3 V${d - 25} A25,25 0 0 1 ${w - 25},${d} H25 A25,25 0 0 1 0,${d - 25} V3 Q0,0 3,0 Z M16,8 V${d - 24} A8,8 0 0 0 24,${d - 16} H${w - 24} A8,8 0 0 0 ${w - 16},${d - 24} V8 Z"/>` },
+  plant:    { name: 'עציץ / צמח', cat: 'סלון', w: 55, d: 55, h: 120, c3: 0x5c8a5a, round: true,
+    svg: (w, d) => `<circle cx="${w / 2}" cy="${d / 2}" r="${Math.min(w, d) / 2}"/><circle cx="${w / 2}" cy="${d / 2}" r="${Math.min(w, d) / 5}"/>` + [0, 60, 120].map(a => `<line x1="${w / 2 - Math.cos(a * Math.PI / 180) * w / 2}" y1="${d / 2 - Math.sin(a * Math.PI / 180) * d / 2}" x2="${w / 2 + Math.cos(a * Math.PI / 180) * w / 2}" y2="${d / 2 + Math.sin(a * Math.PI / 180) * d / 2}"/>`).join('') },
   pouf:     { name: 'כיסא / פוף', cat: 'סלון', w: 50, d: 53, h: 45, c3: 0xa89a89,
     svg: (w, d) => R(0, 0, w, d - 8, 5) + R(0, d - 7, w, 7, 2) },
   coffee:   { name: 'שולחן קפה', cat: 'סלון', w: 50, d: 80, h: 40, c3: 0x8a6d55, svg: (w, d) => R(0, 0, w, d) },
@@ -1342,6 +1344,23 @@ function fmat(THREE, key) {
   if (key === 'glass') { m.transparent = true; m.opacity = 0.28; }
   return (FMAT[key] = m);
 }
+// מודלים תלת־ממדיים אמיתיים (GLB) שמחליפים את הרהיט המצויר ברגע שנטענו. קרדיטים: media/models/CREDITS.md
+const GLB_MODELS = { sofa3: 'sofa', armchair: 'chair', armchairR: 'chair', plant: 'plant' }, glbCache = {};
+function loadGLB(THREE, key) {
+  return glbCache[key] = glbCache[key] || (async () => {
+    const { GLTFLoader } = await import('./vendor/GLTFLoader.js');
+    const g = await new Promise((res, rej) => new GLTFLoader().load('media/models/' + key + '.glb?v=1', res, undefined, rej));
+    const root = g.scene;
+    // מנקים מה שלא רהיט: מקורות אור ואפקטים שמגיעים עם הקובץ (הם משנים את התאורה של כל הבית)
+    const junk = []; root.traverse(o => { if (o.isLight || /firefly|^path\d|wings|light/i.test(o.name || '')) junk.push(o); }); junk.forEach(o => o.parent && o.parent.remove(o));
+    // גוון ברירת מחדל ניטרלי (לקובץ יש כמה גוונים מוכנים)
+    try { const vs = g.parser.json.extensions?.KHR_materials_variants?.variants || [], vi = vs.findIndex(v => /champagne|gray|grey/i.test(v.name));
+      if (vi >= 0) { const jobs = []; root.traverse(o => { const mp = o.userData?.gltfExtensions?.KHR_materials_variants?.mappings?.find(m => m.variants.includes(vi)); if (o.isMesh && mp) jobs.push(g.parser.getDependency('material', mp.material).then(mt => { o.material = mt; })); }); await Promise.all(jobs); } } catch {}
+    root.traverse(o => { if (o.isMesh) for (const mt of [].concat(o.material)) if (mt && mt.transmission) { mt.transmission = 0; mt.thickness = 0; mt.side = THREE.DoubleSide; } }); // בלי שקיפות "אמיתית" — כבדה לטלפון ומשנה את התאורה של כל הסצנה
+    root.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(root), sz = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+    root.position.set(-c.x, -bb.min.y, -c.z); const wrap = new THREE.Group(); wrap.add(root); wrap.userData.size = sz; return wrap;
+  })().catch(() => { glbCache[key] = null; return null; });
+}
 function makeFurn3D(THREE, f, d) {
   const G = new THREE.Group(), W = f.w / 100, D = f.d / 100, H = d.h / 100, M = (k) => fmat(THREE, k);
   const box = (w, h, dd, mat, x, y, z, ry = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, dd), typeof mat === 'string' ? M(mat) : mat); o.position.set(x, y + h / 2, z); o.rotation.y = ry; G.add(o); return o; };
@@ -1426,6 +1445,8 @@ function makeFurn3D(THREE, f, d) {
       const bowl = cyl(0.19, 0.14, 0.4, 'ceramic', 0, 0, 0.06, 28); bowl.scale.z = 1.3;
       const seat = cyl(0.2, 0.2, 0.025, 'white', 0, 0.4, 0.06, 28); seat.scale.z = 1.3;
       break; }
+    case 'plant': { const r = Math.min(W, D) / 2; cyl(r * 0.5, r * 0.38, H * 0.25, new THREE.MeshStandardMaterial({ color: 0xc9a27e, roughness: 0.8 }), 0, 0, 0);
+      const lm = new THREE.MeshStandardMaterial({ color: 0x5c8a5a, roughness: 0.8 }); for (const [dx, dy, dz, rr] of [[0, 0.55, 0, 0.85], [0.3, 0.42, 0.2, 0.6], [-0.3, 0.45, -0.15, 0.6], [0.1, 0.7, -0.25, 0.55]]) { const o = new THREE.Mesh(new THREE.SphereGeometry(r * rr, 14, 10), lm); o.position.set(dx * r, H * dy + H * 0.2, dz * r); o.scale.y = 1.5; G.add(o); } break; }
     default: { const o = d.round ? cyl(W / 2, W / 2, H, new THREE.MeshStandardMaterial({ color: d.c3, roughness: 0.8 }), 0, 0, 0) : box(W, H, D, new THREE.MeshStandardMaterial({ color: d.c3, roughness: 0.8 }), 0, 0, 0); }
   }
   return G;
@@ -1438,7 +1459,7 @@ async function open3D(plan) {
     <div id="c3" style="position:absolute;inset:0"></div>
     <div style="position:absolute;top:calc(10px + var(--safe-t));right:10px;left:10px;display:flex;gap:6px;flex-wrap:wrap;z-index:2">
       <button class="btn sm" id="x3">✕ סגירה</button>
-      <button class="btn sec sm" id="mOrbit">🔄 מבט על</button><button class="btn sec sm" id="mWalk">🚶 הליכה</button><button class="btn sec sm" id="mCut">🧱 קירות מלאים</button>
+      <button class="btn sec sm" id="mOrbit">🔄 מבט על</button><button class="btn sec sm" id="mWalk">🚶 הליכה</button><button class="btn sec sm" id="mCut">🧱 קירות מלאים</button><button class="btn sec sm" id="mCeil">💡 תקרה</button>
       <button class="btn sm" id="mAdd">➕ הוספה</button><button class="btn sec sm" id="mMat">🎨 חומרים</button><button class="btn sec sm" id="mTour">🎬 סרטון סיור</button><button class="btn sec sm" id="mRec">⏺️ הקלטה</button>
       ${plan.original ? '<button class="btn sec sm" id="mBA">לפני / אחרי</button>' : ''}</div>
     <div id="joy" style="position:absolute;bottom:calc(24px + var(--safe-b));left:24px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.35);border:2px solid rgba(255,255,255,.8);display:none;z-index:2;touch-action:none">
@@ -1450,26 +1471,33 @@ async function open3D(plan) {
     <div id="ba3" class="lbl" style="position:absolute;top:calc(60px + var(--safe-t));right:10px;background:rgba(0,0,0,.6);color:#fff;padding:4px 10px;border-radius:8px;font-size:13px;display:none;z-index:2"></div>
     <div id="load3" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center"><div class="spinner"></div></div></div>`;
   document.body.appendChild(m);
-  let THREE, OrbitControls;
-  try { THREE = await import('./vendor/three.module.min.js'); ({ OrbitControls } = await import('./vendor/OrbitControls.js')); }
+  let THREE, OrbitControls, RoomEnvironment = null;
+  try { THREE = await import('./vendor/three.module.min.js'); ({ OrbitControls } = await import('./vendor/OrbitControls.js')); try { ({ RoomEnvironment } = await import('./vendor/RoomEnvironment.js')); } catch {} }
   catch (e) { m.remove(); return toast('לא הצלחתי לטעון את מנוע התלת־ממד'); }
   $('#load3', m).remove();
   const box = $('#c3', m);
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); renderer.setPixelRatio(Math.min(2, devicePixelRatio));
   if (THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.localClippingEnabled = true;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.78; // גווני תמונה "קולנועיים" — אור רך בלי שריפה
   // "בית בובות": במבט על הקירות חתוכים בגובה 1.1 מ' כדי לראות את הרהיטים; בהליכה — קירות מלאים
   const cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1.1); let cutOn = true; const wallMats = [];
   const applyCut = () => wallMats.forEach(mm => { mm.clippingPlanes = cutOn && !walking ? [cutPlane] : []; mm.needsUpdate = true; });
   renderer.setSize(box.clientWidth, box.clientHeight); box.appendChild(renderer.domElement);
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(0xe9e4dc);
+  const scene = new THREE.Scene();
+  { const bg = document.createElement('canvas'); bg.width = 4; bg.height = 256; const bx = bg.getContext('2d'), gr = bx.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#dfe6ea'); gr.addColorStop(0.55, '#efebe4'); gr.addColorStop(1, '#d9d2c7'); bx.fillStyle = gr; bx.fillRect(0, 0, 4, 256);
+    const bt = new THREE.CanvasTexture(bg); if (THREE.SRGBColorSpace) bt.colorSpace = THREE.SRGBColorSpace; scene.background = bt; }
+  // תאורת סביבה רכה: כל החומרים מקבלים אור והשתקפויות עדינות מ"חדר סטודיו" וירטואלי
+  let hasEnv = false; try { if (RoomEnvironment) { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(renderer), 0.04).texture; hasEnv = true; } } catch {}
+  const AMB = hasEnv ? [0.0, 0.0] : [0.25, 0.45]; // [מבט על, הליכה]
   const camera = new THREE.PerspectiveCamera(60, box.clientWidth / box.clientHeight, 0.05, 500);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8ad9f, 1.0));
-  const amb = new THREE.AmbientLight(0xffffff, 0.25); scene.add(amb);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8ad9f, hasEnv ? 0.12 : 1.0));
+  const amb = new THREE.AmbientLight(0xffffff, AMB[0]); scene.add(amb);
   const lamp = new THREE.PointLight(0xfff1dc, 0, 12, 1); scene.add(lamp); // "מנורה" שהולכת עם המבקר — בפנים יש תקרה שחוסמת את השמש
-  const sun = new THREE.DirectionalLight(0xfff4e6, 1.3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); scene.add(sun); scene.add(sun.target);
+  const sun = new THREE.DirectionalLight(0xfff1dc, hasEnv ? 2.0 : 1.3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 5; scene.add(sun); scene.add(sun.target);
   const group = new THREE.Group(); scene.add(group);
-  let showing = plan, ceiling = null, walking = false;
+  let showing = plan, ceiling = null, walking = false, ceilOn = null; // ceilOn: null = אוטומטי (מוצגת בהליכה, מוסתרת במבט על)
+  const ceilShow = () => { if (ceiling) ceiling.visible = ceilOn == null ? walking : ceilOn; };
   const H = (plan.height || 280) / 100;
   let walls2 = []; // לבדיקת התנגשות בהליכה
   const texCache = {};
@@ -1483,8 +1511,15 @@ async function open3D(plan) {
     if (!tex) { tex = texCache[k] || (texCache[k] = new THREE.CanvasTexture(floorCanvas(FLOORS[k] ? k : 'oak'))); tex.userData = { meters: 2 }; }
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping; if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    return new THREE.MeshStandardMaterial({ map: tex, roughness: k === 'marble' ? 0.35 : 0.75 });
+    const glossy = k === 'marble' || k === 'terrazzo' || k === 'concrete';
+    return new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: glossy ? 0.15 : 0.6, roughness: k === 'marble' ? 0.18 : glossy ? 0.4 : 0.55, envMapIntensity: 0.9 });
   }
+  // טיח: מרקם עדין לקירות במקום משטח "פלסטיק" חלק
+  const plaster = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), d = x.createImageData(256, 256); let sd = 7;
+    for (let i = 0; i < 256 * 256; i++) { sd = (sd * 16807) % 2147483647; const v = 150 + (sd % 70); d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = v; d.data[i * 4 + 3] = 255; } x.putImageData(d, 0, 0);
+    x.globalAlpha = 0.5; x.filter = 'blur(1.2px)'; x.drawImage(c, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 3); return t; })();
+  const baseM = new THREE.MeshStandardMaterial({ color: 0xf7f5f1, roughness: 0.45 }), gypM = new THREE.MeshStandardMaterial({ color: 0xfbfaf8, roughness: 0.95 });
+  const ledM = new THREE.MeshStandardMaterial({ color: 0xfff0d2, emissive: 0xffd9a0, emissiveIntensity: 1.6, roughness: 1 }), spotM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2dc, emissiveIntensity: 3, roughness: 1 }), rimM = new THREE.MeshStandardMaterial({ color: 0xe9e6e1, roughness: 0.5, metalness: 0.3 });
   let build = async function (pl) {
     while (group.children.length) { const c = group.children.pop(); c.geometry?.dispose(); }
     walls2 = [];
@@ -1494,8 +1529,9 @@ async function open3D(plan) {
     const fm = await floorMaterial(); const tm = fm.map.userData.meters; fm.map.repeat.set(FW / tm, FD / tm);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(FW, FD), fm); floor.receiveShadow = true;
     floor.rotation.x = -Math.PI / 2; floor.position.set((minx + maxx) / 200, 0, (miny + maxy) / 200); group.add(floor);
-    ceiling = new THREE.Mesh(new THREE.PlaneGeometry(FW, FD), new THREE.MeshStandardMaterial({ color: 0xfbfaf8, roughness: 1, side: THREE.DoubleSide }));
-    ceiling.rotation.x = Math.PI / 2; ceiling.position.set((minx + maxx) / 200, H, (miny + maxy) / 200); ceiling.visible = walking; group.add(ceiling);
+    ceiling = new THREE.Group(); group.add(ceiling); ceilShow();
+    { const cp = new THREE.Mesh(new THREE.PlaneGeometry(FW, FD), new THREE.MeshStandardMaterial({ color: 0xfbfaf8, roughness: 1, side: THREE.DoubleSide }));
+      cp.rotation.x = Math.PI / 2; cp.position.set((minx + maxx) / 200, H, (miny + maxy) / 200); cp.receiveShadow = true; ceiling.add(cp); }
     sun.position.set((minx + maxx) / 200 + 6, 12, (miny + maxy) / 200 + 4); sun.target.position.set((minx + maxx) / 200, 0, (miny + maxy) / 200);
     const ext = Math.max(FW, FD); Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext, far: 60 }); sun.shadow.camera.updateProjectionMatrix();
     wallMats.length = 0;
@@ -1504,7 +1540,7 @@ async function open3D(plan) {
     for (const w of pl.walls) {
       const L = len(w) / 100, ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1), T = w.thick / 100;
       const custom = w.type === 'interior' || w.type === 'exterior' || w.type === 'unknown' || !w.type;
-      const mat = new THREE.MeshStandardMaterial({ color: custom ? new THREE.Color(plan.mat.wall) : (WALL_TYPES[w.type] || WALL_TYPES.interior).c3, roughness: 0.9, side: THREE.DoubleSide }); wallMats.push(mat);
+      const mat = new THREE.MeshStandardMaterial({ color: custom ? new THREE.Color(plan.mat.wall) : (WALL_TYPES[w.type] || WALL_TYPES.interior).c3, roughness: 0.92, bumpMap: plaster, bumpScale: 0.35, envMapIntensity: 0.5, side: THREE.DoubleSide }); wallMats.push(mat);
       const ops = pl.openings.filter(o => o.wallId === w.id).map(o => ({ a: (o.pos - o.width / 2) / 100, b: (o.pos + o.width / 2) / 100, bot: (o.kind === 'door' ? 0 : o.sill) / 100, top: ((o.kind === 'door' ? 0 : o.sill) + o.height) / 100, kind: o.kind })).sort((p, q) => p.a - q.a);
       walls2.push({ x1: w.x1 / 100, z1: w.y1 / 100, x2: w.x2 / 100, z2: w.y2 / 100, T, L, doors: ops.filter(o => o.kind === 'door') });
       const piece = (s0, s1, y0, y1, material = mat, thick = T) => {
@@ -1514,6 +1550,13 @@ async function open3D(plan) {
         mesh.position.set(w.x1 / 100 + Math.cos(ang) * mid, (y0 + y1) / 2, w.y1 / 100 + Math.sin(ang) * mid);
         mesh.rotation.y = -ang; group.add(mesh);
       };
+      // פנלים (שיפולים) לאורך הקיר — חוץ מפתחי הדלתות
+      { let b0 = 0; for (const o of ops.filter(o => o.kind === 'door')) { piece(b0, o.a - 0.05, 0, 0.08, baseM, T + 0.024); b0 = o.b + 0.05; } piece(b0, L, 0, 0.08, baseM, T + 0.024); }
+      // הנמכת גבס היקפית עם פס לד נסתר — לאורך כל קיר, משני צדדיו
+      if (L > 0.8) { const cx = (w.x1 + w.x2) / 200, cz = (w.y1 + w.y2) / 200, BW = 0.34, BH = 0.1;
+        const band = new THREE.Mesh(new THREE.BoxGeometry(L + BW * 2, BH, T + BW * 2), gypM); band.position.set(cx, H - BH / 2, cz); band.rotation.y = -ang; band.receiveShadow = true; ceiling.add(band);
+        for (const sd of [-1, 1]) { const led = new THREE.Mesh(new THREE.BoxGeometry(L + BW * 2 - 0.04, 0.025, 0.012), ledM), off = sd * (T / 2 + BW + 0.007);
+          led.position.set(cx - Math.sin(ang) * off, H - BH + 0.02, cz + Math.cos(ang) * off); led.rotation.y = -ang; ceiling.add(led); } }
       let s = 0;
       for (const o of ops) {
         piece(s, Math.max(s, o.a), 0, H);
@@ -1535,6 +1578,13 @@ async function open3D(plan) {
       }
       piece(s, L, 0, H);
     }
+    // ספוטים שקועים בתקרה, ברשת — רק במקומות פנויים (לא מעל קיר ולא בתוך ההנמכה)
+    { const pts = [], STEPM = 1.25; for (let x = minx / 100 + 0.7; x < maxx / 100 - 0.5; x += STEPM) for (let z = miny / 100 + 0.7; z < maxy / 100 - 0.5; z += STEPM) if (clearance(x, z) > 0.6) pts.push([x, z]);
+      const sg = new THREE.CylinderGeometry(0.042, 0.042, 0.012, 20), rg = new THREE.CylinderGeometry(0.062, 0.062, 0.008, 24);
+      for (const [x, z] of pts.slice(0, 160)) { const a = new THREE.Mesh(sg, spotM); a.position.set(x, H - 0.007, z); const r = new THREE.Mesh(rg, rimM); r.position.set(x, H - 0.003, z); ceiling.add(r, a); }
+      // כמה מקורות אור אמיתיים, מפוזרים (לא יותר מ-5 — כדי שירוץ חלק גם בטלפון)
+      const chosen = []; if (pts.length) { chosen.push(pts[Math.floor(pts.length / 2)]); while (chosen.length < Math.min(5, pts.length)) { let bp = null, bd = -1; for (const q of pts) { const d = Math.min(...chosen.map(c => Math.hypot(c[0] - q[0], c[1] - q[1]))); if (d > bd) { bd = d; bp = q; } } if (bd < 1.5) break; chosen.push(bp); } }
+      for (const [x, z] of chosen) { const pl2 = new THREE.PointLight(0xffe2bd, 3.2, 8, 2); pl2.position.set(x, H - 0.25, z); ceiling.add(pl2); } }
     applyCut();
     return { cx: (minx + maxx) / 200, cz: (miny + maxy) / 200, size: Math.max(maxx - minx, maxy - miny) / 100, minx: minx / 100, maxx: maxx / 100, minz: miny / 100, maxz: maxy / 100 };
   }
@@ -1563,6 +1613,11 @@ async function open3D(plan) {
       const model = makeFurn3D(THREE, f, d);
       model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.fid = f.id; } });
       g.add(model);
+      if (GLB_MODELS[f.type] && plan.mat.models !== false) loadGLB(THREE, GLB_MODELS[f.type]).then(src => { if (!src || !g.parent) return;
+        const real = src.clone(true), sz = src.userData.size, k = f.type === 'plant' ? Math.min(f.w / 100 / sz.x, f.d / 100 / sz.z) * 1.0 : null;
+        if (k) real.scale.setScalar(Math.max(k, (d.h / 100) / sz.y * 0.9)); else real.scale.set(f.w / 100 / sz.x, (d.h / 100) / sz.y, f.d / 100 / sz.z);
+        real.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.fid = f.id; } });
+        g.remove(model); g.add(real); });
       placeGroup(g, f); group.add(g);
     }
   }
@@ -1614,20 +1669,21 @@ async function open3D(plan) {
     return [best[0], best[1], by];
   }
   function orbit() {
-    walking = false; if (ceiling) ceiling.visible = false; controls.enabled = true; amb.intensity = 0.25; lamp.intensity = 0; camera.fov = 60; camera.updateProjectionMatrix();
+    walking = false; ceilOn = null; ceilShow(); controls.enabled = true; amb.intensity = AMB[0]; lamp.intensity = 0; camera.fov = 60; camera.updateProjectionMatrix();
     J.style.display = 'none'; $('#hint3', m).style.display = 'none';
     controls.minDistance = 0.5; controls.maxDistance = 200; controls.enablePan = true; controls.maxPolarAngle = Math.PI / 2.05;
     camera.position.set(info.cx + info.size * 0.6, info.size * 0.9 + 3, info.cz + info.size * 0.9);
     controls.target.set(info.cx, 0, info.cz); controls.update(); applyCut();
   }
   function walk() {
-    walking = true; if (ceiling) ceiling.visible = true; controls.enabled = false;
+    walking = true; ceilOn = null; ceilShow(); controls.enabled = false;
     J.style.display = 'block'; $('#hint3', m).style.display = 'block'; setTimeout(() => { const h = $('#hint3', m); if (h) h.style.display = 'none'; }, 5000);
-    amb.intensity = 0.45; lamp.intensity = 1.2; camera.fov = walkFov(); camera.updateProjectionMatrix();
+    amb.intensity = AMB[1]; lamp.intensity = hasEnv ? 0.9 : 1.2; camera.fov = walkFov(); camera.updateProjectionMatrix();
     const [x, z, y] = startPoint(); camera.position.set(x, 1.6, z); yaw = y; pitch = 0; applyLook(); applyCut();
   }
   orbit();
   $('#mOrbit', m).onclick = orbit; $('#mWalk', m).onclick = walk;
+  $('#mCeil', m).onclick = () => { ceilOn = !(ceilOn == null ? walking : ceilOn); ceilShow(); toast(ceilOn ? 'התקרה מוצגת' : 'התקרה מוסתרת'); };
   $('#mCut', m).onclick = () => { cutOn = !cutOn; applyCut(); $('#mCut', m).textContent = cutOn ? '🧱 קירות מלאים' : '✂️ קירות חתוכים'; };
   if ($('#mBA', m)) $('#mBA', m).onclick = async () => {
     showing = showing === plan ? plan.original : plan; info = await build(showing);
@@ -1772,7 +1828,7 @@ async function open3D(plan) {
       const t = (now - t0) / 1000;
       if (t < 9) { yaw = y0 + (t / 9) * Math.PI * 2; pitch = -0.05; camera.position.set(x0, 1.6, z0); applyLook(); }
       else if (t < 17) {
-        if (walking) { walking = false; ceiling.visible = false; amb.intensity = 0.25; lamp.intensity = 0; applyCut(); }
+        if (walking) { walking = false; ceilOn = null; ceilShow(); amb.intensity = AMB[0]; lamp.intensity = 0; applyCut(); }
         const k = (t - 9) / 8, e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2, a = y0 + Math.PI * 2 + e * Math.PI * 1.2;
         const R = info.size * (0.3 + e * 0.6), hgt = 1.6 + e * (info.size * 0.9 + 2);
         camera.position.set(info.cx + Math.sin(a) * R, hgt, info.cz + Math.cos(a) * R); camera.lookAt(info.cx, 0.5, info.cz);

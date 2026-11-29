@@ -2,7 +2,7 @@
 // מעצב חכם — אפליקציית סקיצות לעיצוב פנים והום סטיילינג
 // חי אפליקציות
 // =====================================================================
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 const DEFAULT_MODEL = 'gemini-2.5-flash-image';
 // רמות איכות להדמיה — לכל רמה רשימת מודלים לפי סדר (אם גוגל מחליפה שם, עוברים לבא / למה שגוגל ממליצה)
 const TIERS = {
@@ -2538,6 +2538,7 @@ function renderSettings(app) {
     <div class="card"><h3>📄 הדפסה</h3>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="tstS" style="width:auto" ${isTester() ? 'checked' : ''}> 🧪 מצב בודקת — כפתור "יש לי הערה" בכל מסך, בלי סרטוני פתיחה</label>
       <div class="muted" style="margin:4px 0 8px">הדמיות שנוצרו היום: <b>${rendersToday()}</b> · סה"כ ${S.usage?.total || 0}. ניסיון שנכשל לא נספר.</div>
+      <div class="muted" style="font-size:11px;margin-bottom:8px">מודלים תלת־ממדיים: ספה — Glam Velvet Sofa © Wayfair, LLC (CC BY 4.0) · עציץ — Diffuse Transmission Plant © Darmstadt Graphics Group GmbH (CC BY 4.0) · כורסה — Sheen Chair, Wayfair (CC0). מתוך Khronos glTF Sample Assets.</div>
       <button class="btn sec full" id="fbAdm" style="margin-bottom:8px">🛠️ ניהול — הערות הבודקות וקישור לבודקות</button>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="advS" style="width:auto" ${isAdv() ? 'checked' : ''}> 🛠️ מצב מתקדם — תוכנית הבית, תלת־ממד, ספר הכללים, מידות ו-DXF</label>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="pn" style="width:auto" ${st.printNotes ? 'checked' : ''}> להדפיס הערות בתיק הפרויקט</label></div>
