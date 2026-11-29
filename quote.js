@@ -243,13 +243,16 @@ async function quoteExport(p, shop, mode) {
   const D = quoteData(p, shop); if (!D.count) return toast('אין עדיין פריטים בהצעה');
   toast('מכין PDF…');
   let blob; try { blob = await quotePdf(p, shop); } catch (e) { return toast('לא הצלחתי להכין את ה-PDF: ' + e.message); }
-  const name = `${shop ? 'רשימת קניות' : 'הצעת מחיר'} - ${p.name}.pdf`.replace(/[\\/:*?"<>|]/g, ' '), file = new File([blob], name, { type: 'application/pdf' });
+  const name = `${shop ? 'רשימת קניות' : 'הצעת מחיר'} - ${p.name}.pdf`.replace(/[\\/:*?"<>|]/g, ' '), file = new File([blob], name, { type: 'application/pdf' }), text = quoteText(p, shop);
   const dl = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 8000); };
-  if (mode === 'wa') { const text = quoteText(p, shop);
-    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], text, title: name }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-    dl(); toast('ה-PDF ירד למכשיר — נפתח וואטסאפ עם הסיכום, ואפשר לצרף אליו את הקובץ', 5000); setTimeout(() => { location.href = 'https://wa.me/?text=' + encodeURIComponent(text); }, 1200); return; }
+  const canFile = !!navigator.canShare?.({ files: [file] });
+  // השיתוף חייב לקרות ישר מתוך לחיצה (באייפון במיוחד) — לכן ה-PDF מוכן מראש והכפתורים רק שולחים אותו
   modal(shop ? '🛒 רשימת קניות' : '📄 הצעת מחיר', `<div class="muted">ה-PDF מוכן (${Math.round(blob.size / 1024)} ק"ב).</div>
-    <div class="grid2" style="margin-top:10px"><button class="btn" id="v">👁️ פתיחה</button><button class="btn sec" id="d">⬇️ הורדה</button></div>
-    <button class="btn full" id="s" style="margin-top:8px;background:#25d366">🟢 שיתוף / וואטסאפ</button>`, (b, close) => {
-    $('#v', b).onclick = () => window.open(URL.createObjectURL(blob), '_blank'); $('#d', b).onclick = dl; $('#s', b).onclick = () => { close(); quoteExport(p, shop, 'wa'); }; });
+    <button class="btn full" id="s" style="margin-top:10px;background:#25d366;font-size:17px;padding:14px">🟢 ${canFile ? 'שליחה בוואטסאפ' : 'וואטסאפ — הודעת סיכום'}</button>
+    ${canFile ? '' : '<div class="muted" style="font-size:12px;margin-top:4px">בדפדפן הזה אי אפשר לצרף קובץ אוטומטית: מורידים את ה-PDF ומצרפים אותו בוואטסאפ.</div>'}
+    <div class="grid2" style="margin-top:8px"><button class="btn sec" id="v">👁️ פתיחה</button><button class="btn sec" id="d">⬇️ הורדה</button></div>`, (b, close) => {
+    $('#v', b).onclick = () => window.open(URL.createObjectURL(blob), '_blank'); $('#d', b).onclick = dl;
+    $('#s', b).onclick = async () => { if (canFile) { try { await navigator.share({ files: [file], text, title: name }); close(); return; } catch (e) { if (e.name === 'AbortError') return; } dl(); }
+      location.href = 'https://wa.me/?text=' + encodeURIComponent(text); };
+  });
 }

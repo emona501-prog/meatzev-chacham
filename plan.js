@@ -1214,7 +1214,7 @@ Rules: include every wall segment (split walls at corners and T-junctions); stra
           <div class="muted" style="margin-top:8px">${esc(scaleNote)}</div>${j.notes ? `<div class="muted" style="margin-top:6px">📝 ${esc(j.notes)}</div>` : ''}
           <div class="muted" style="margin-top:8px">התמונה המקורית מוצגת חלש מתחת לקירות — משווים ומתקנים: לוחצים על קיר כדי לשנות סוג/עובי, ↶ מבטל. כשהכל נראה טוב — "🏠 תלת־ממד".</div>
           <button class="btn full" style="margin-top:10px" id="ap3d">🏠 לראות בתלת־ממד</button>`, (b2, c2) => { $('#ap3d', b2).onclick = () => { c2(); open3D(P.plan); }; });
-      } catch (e) { out.innerHTML = `<div class="rule red"><span class="dot red"></span><div>${esc(e.message)}</div></div>${typeof aiLogHtml === 'function' ? aiLogHtml() : ''}`; }
+      } catch (e) { out.innerHTML = `${errBox(e, '')}${typeof aiLogHtml === 'function' ? aiLogHtml() : ''}`; }
     };
     $('#apCam', b).onclick = async () => { const f = await pickFiles(false, true); run(f[0]); };
     $('#apGal', b).onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*,application/pdf'; i.onchange = () => run(i.files[0]); i.click(); };

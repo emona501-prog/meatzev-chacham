@@ -143,6 +143,13 @@ header .logo{width:30px;height:30px;border-radius:50%}
 .qqty{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}.qqty button{border:0;background:none;width:32px;height:34px;font-size:18px}.qqty input{width:44px;border:0;text-align:center;padding:6px 0;margin:0;border-radius:0}
 .qx{border:0;background:none;color:#b5a999;font-size:15px;padding:4px}
 .qsum{display:flex;align-items:center;gap:8px;padding:6px 0}.qsum>span:first-child,.qsum>b:first-child{flex:1}.qsum select,.qsum input{margin:0}
+#fbBtn{position:fixed;left:10px;bottom:calc(74px + var(--safe-b));z-index:400;background:#2b2622;color:#fff;border:0;border-radius:22px;padding:9px 14px;font-size:13px;font-weight:700;box-shadow:0 3px 12px rgba(0,0,0,.3);opacity:.92}
+#fbBtn:disabled{opacity:.6}body:has(.modal #ft) #fbBtn,body:has(#fbA) #fbBtn{display:none}body.planfs #fbBtn{bottom:calc(120px + var(--safe-b))}
+#tour{position:fixed;inset:0;z-index:500;background:linear-gradient(170deg,#fbf7f1,#efe3d5);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 22px calc(28px + var(--safe-b));text-align:center}
+#tour .tskip{position:absolute;top:calc(14px + var(--safe-t));left:14px;background:none;border:0;color:#8a8178;font-size:15px;padding:8px}
+#tour .tbody{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;max-width:420px}#tour .tic{font-size:84px;line-height:1}#tour h2{margin:18px 0 8px;font-size:25px}#tour p{font-size:17px;line-height:1.6;color:#55504a;margin:0}
+#tour .tdots{display:flex;gap:7px;margin:18px 0}#tour .tdots i{width:8px;height:8px;border-radius:50%;background:#d6c9ba}#tour .tdots i.on{background:var(--accent);width:22px;border-radius:5px}
+@media print{#fbBtn,#tour{display:none!important}}
 #print{display:none}
 @media print{
   header,nav.tabs,main,.modal,.toast{display:none!important}
@@ -170,11 +177,12 @@ header .logo{width:30px;height:30px;border-radius:50%}
   <button data-tab="settings"><b>⚙️</b>הגדרות</button>
 </nav>
 <div id="print"></div>
-<script src="rules.js?v=1.1.9"></script>
-<script src="quote.js?v=1.1.9"></script>
-<script src="quick.js?v=1.1.9"></script>
-<script src="app.js?v=1.1.9"></script>
-<script src="plan.js?v=1.1.9"></script>
+<script src="rules.js?v=1.2.0"></script>
+<script src="quote.js?v=1.2.0"></script>
+<script src="quick.js?v=1.2.0"></script>
+<script src="tester.js?v=1.2.0"></script>
+<script src="app.js?v=1.2.0"></script>
+<script src="plan.js?v=1.2.0"></script>
 
 <script>
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});}

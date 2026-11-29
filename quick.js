@@ -54,7 +54,7 @@ function quickDesign(base, saved) {
         const baseId = cur?.base || saved?.base || await putImg(base);
         const d = { id: uid(), base: baseId, result: await putImg(result), style, created: Date.now() };
         QK().unshift(d); if (S.quick.length > 12) S.quick.length = 12; save(); showResult(d); render();
-      } catch (e) { pick.style.display = ''; out.innerHTML = `<div class="rule red" style="margin-top:10px"><span class="dot red"></span><div>${esc(e.message)}</div></div>`; }
+      } catch (e) { pick.style.display = ''; out.innerHTML = `${errBox(e, 'margin-top:10px')}`; }
     };
     $('#qkStyles', b).querySelectorAll('.chip').forEach(c => c.onclick = () => { style = c.textContent; $('#qkStyles', b).querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === c)); $('#qkGo', b).disabled = false; $('#qkGo', b).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
     $('#qkGo', b).onclick = run;

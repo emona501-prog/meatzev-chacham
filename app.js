@@ -2,7 +2,7 @@
 // מעצב חכם — אפליקציית סקיצות לעיצוב פנים והום סטיילינג
 // חי אפליקציות
 // =====================================================================
-const APP_VERSION = '1.1.9';
+const APP_VERSION = '1.2.0';
 const DEFAULT_MODEL = 'gemini-2.5-flash-image';
 // רמות איכות להדמיה — לכל רמה רשימת מודלים לפי סדר (אם גוגל מחליפה שם, עוברים לבא / למה שגוגל ממליצה)
 const TIERS = {
@@ -279,7 +279,7 @@ ${isAdv() ? `    <div class="card list-item" id="openPlan"><div class="ic">📐<
   $('#delP').onclick = async () => {
     if (!confirm(`למחוק את "${p.name}" עם כל החדרים והתמונות?`)) return;
     for (const r of p.rooms) await deleteRoomImages(r);
-    S.projects = S.projects.filter(x => x !== p); save(); go({ projectId: null });
+    S.projects = S.projects.filter(x => x !== p); if (p.demo) await removeDemoItems(); save(); go({ projectId: null });
   };
 }
 
@@ -620,7 +620,7 @@ function veoDialog(p, r, d, before, after) {
         // שומרים במכשיר (סרטונים לא נשלחים למאגר המשותף — כבדים מדי)
         try { const id = await putImg(await blobToData(blob)); (d.videos = d.videos || []).push({ id, mode, model, created: Date.now() }); save(); } catch {}
         videoPlayer(out, blob, `${name}-סרטון.mp4`);
-      } catch (e) { out.innerHTML = `<div class="rule red"><span class="dot red"></span><div>לא הצלחתי ליצור סרטון: ${esc(e.message)}</div></div>${aiLogHtml()}`; }
+      } catch (e) { out.innerHTML = `${errBox(e, '')}${aiLogHtml()}`; }
       go.disabled = false;
     };
   });
@@ -1108,7 +1108,7 @@ function tryAtHome(startIds = []) {
         const res = await aiEdit(comp, refs, prompt);
         o.innerHTML = ''; const wrapBA = document.createElement('div'); o.appendChild(wrapBA); beforeAfter(wrapBA, comp, res);
         const bt = document.createElement('button'); bt.className = 'btn full'; bt.style.marginTop = '10px'; bt.textContent = '📤 שיתוף / שמירה'; bt.onclick = () => shareData(res, 'לנסות-אצלי-AI.jpg'); o.appendChild(bt);
-      } catch (e) { o.innerHTML = `<div class="rule red"><span class="dot red"></span><div>${esc(e.message)}</div></div>`; }
+      } catch (e) { o.innerHTML = `${errBox(e, '')}`; }
     });
   };
 }
@@ -1270,7 +1270,7 @@ function studio(p, r, fromDesign) {
         const res = await aiPromptHelper(r, sel, ins, items, baseImg, refs);
         renderPromptResult(out, res, baseImg, refs, p, r, sel, ins, close);
       } catch (e) {
-        out.innerHTML = `<div class="rule red" style="margin-top:12px"><span class="dot red"></span><div>${esc(e.message)}</div></div>
+        out.innerHTML = `${errBox(e, 'margin-top:12px')}
           <button class="btn full" id="localP" style="margin-top:10px">⚡ הנחיה בסיסית מיידית (בלי AI, בלי המתנה)</button>${aiLogHtml()}`;
         $('#localP', out).onclick = async () => { const baseImg = await getImg(sel.base); const refs = await gatherRefs(); renderPromptResult(out, localPrompt(r, sel, ins, refs), baseImg, refs, p, r, sel, ins, close); };
       } finally { btn.disabled = false; }
@@ -1296,7 +1296,7 @@ function studio(p, r, fromDesign) {
           p.updated = Date.now(); save(); close(); toast('ההדמיה נשמרה'); renderRoom($('#app'));
         };
       } catch (e) {
-        out.innerHTML = `<div class="rule red" style="margin-top:12px"><span class="dot red"></span><div>${esc(e.message)}</div></div>`;
+        out.innerHTML = `${errBox(e, 'margin-top:12px')}`;
       } finally { btn.disabled = false; }
     };
   });
@@ -1533,6 +1533,7 @@ async function aiEdit(baseDataURL, refs, prompt) {
     throw new Error('לא התקבלה תמונה. ' + (txt ? 'תגובת המערכת: ' + txt : fr ? 'סיבה: ' + fr : 'נסו לנסח אחרת.'));
   }
   const d = img.inlineData || img.inline_data;
+  countRender(); // נספרת רק הדמיה שהצליחה
   return `data:${d.mimeType || d.mime_type || 'image/png'};base64,${d.data}`;
 }
 
@@ -2031,7 +2032,7 @@ function linkItemDialog() {
   modal('🔗 מוצר מאתר', `<div class="muted" style="line-height:1.6"><b>הכי נוח (אנדרואיד):</b> באתר של החנות — לחיצה ארוכה על תמונת המוצר ← "שיתוף" ← <b>מעצב חכם</b>. ואחר כך גם "שיתוף" של העמוד עצמו. שניהם נכנסים לאותו מוצר, עם הקישור המדויק.<br><b>או כאן:</b> מדביקים את הקישור ובוחרים את התמונה (שנשמרה מהאתר).</div>
     <label>קישור למוצר</label><input id="lkU" inputmode="url" dir="ltr" placeholder="https://...">
     <button class="btn full" id="lkGo" style="margin-top:10px">המשך ›</button>`, (b, close) => {
-    navigator.clipboard?.readText?.().then(t => { const u = findUrl(t); if (u && !$('#lkU', b).value) $('#lkU', b).value = u; }).catch(() => {});
+    if (!/iPhone|iPad|iPod/.test(navigator.userAgent)) navigator.clipboard?.readText?.().then(t => { const u = findUrl(t); if (u && !$('#lkU', b).value) $('#lkU', b).value = u; }).catch(() => {});
     $('#lkGo', b).onclick = () => { const u = findUrl($('#lkU', b).value) || $('#lkU', b).value.trim(); close(); setTimeout(() => itemForm(null, R().catCats.includes('אביזרים ודקורציה') ? 'אביזרים ודקורציה' : '', '', { link: u, auto: !!u && !!(S.settings.apiKey || '').trim() }), 150); };
   });
 }
@@ -2197,6 +2198,7 @@ const Sync = {
   },
   meta(it) { const { img, updated, cutPending, cutTried, ...rest } = it; return rest; },
   async pushItem(it, imgData) {
+    if (it.demo) { it.synced = true; return; } // פריטי הדוגמה נשארים בטלפון ולא עולים למאגר המשותף
     if (!this.ok()) return;
     try {
       if (imgData && it.img) await this.req(`/imgs/${it.img}`, { method: 'PATCH', body: JSON.stringify({ fields: { data: { stringValue: imgData } } }) });
@@ -2534,6 +2536,9 @@ function renderSettings(app) {
       <div style="height:8px"></div><button class="btn full" id="updNow">🔄 בדיקת עדכון ועדכון עכשיו</button>
       <div class="muted" style="margin-top:6px">מעדכן את האפליקציה, הסרטונים והאייקון. הפרויקטים והקטלוג לא נמחקים.</div></div>
     <div class="card"><h3>📄 הדפסה</h3>
+      <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="tstS" style="width:auto" ${isTester() ? 'checked' : ''}> 🧪 מצב בודקת — כפתור "יש לי הערה" בכל מסך, בלי סרטוני פתיחה</label>
+      <div class="muted" style="margin:4px 0 8px">הדמיות שנוצרו היום: <b>${rendersToday()}</b> · סה"כ ${S.usage?.total || 0}. ניסיון שנכשל לא נספר.</div>
+      <button class="btn sec full" id="fbAdm" style="margin-bottom:8px">🛠️ ניהול — הערות הבודקות וקישור לבודקות</button>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="advS" style="width:auto" ${isAdv() ? 'checked' : ''}> 🛠️ מצב מתקדם — תוכנית הבית, תלת־ממד, ספר הכללים, מידות ו-DXF</label>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="pn" style="width:auto" ${st.printNotes ? 'checked' : ''}> להדפיס הערות בתיק הפרויקט</label></div>
     <div class="card"><h3>📋 רשימות לעריכה</h3>
@@ -2574,6 +2579,8 @@ function renderSettings(app) {
   $('#model').onchange = e => { st.model = e.target.value.trim() || DEFAULT_MODEL; st.aiUpdated = Date.now(); save(); Sync.pushAI(); };
   $('#pn').onchange = e => { st.printNotes = e.target.checked; save(); };
   $('#advS').onchange = e => { setAdv(e.target.checked); };
+  $('#tstS').onchange = e => { st.tester = e.target.checked; save(); fbButton(); };
+  $('#fbAdm').onclick = feedbackAdmin;
   $('#inLogo').onchange = e => { st.introLogo = e.target.checked; save(); };
   $('#inPres').onchange = e => { st.introPresenter = e.target.checked; save(); };
   $('#playIntro').onclick = () => playIntro(true);
@@ -2733,7 +2740,9 @@ function showHelp() {
     <b>6. לפני/אחרי:</b> גוררים את הפס באמצע התמונה.<br>
     <b>7. מידות וכללים:</b> מכניסים מידות, והמערכת מתריעה כשמשהו לא תקין.<br>
     <b>8. הדפסה:</b> בדף הפרויקט ← "הכנה לדפוס" ← שומרים כ-PDF.<br>
-    <b>9. גיבוי:</b> בהגדרות. חשוב במיוחד באייפון.</div>`);
+    <b>9. גיבוי:</b> בהגדרות. חשוב במיוחד באייפון.</div>
+    <div class="grid2" style="margin-top:12px"><button class="btn sec" id="hTour">🎓 הדרכה מחדש</button><button class="btn sec" id="hDemo">📁 פרויקט לדוגמה</button></div>`, (b, close) => {
+    $('#hTour', b).onclick = () => { close(); showTour(true); }; $('#hDemo', b).onclick = () => { close(); seedDemo(true); }; });
 }
 
 // =====================================================================
@@ -2747,11 +2756,13 @@ function showHelp() {
     if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   } catch (e) { toast('שגיאה בפתיחת האחסון: ' + e.message, 5000); }
   const shq = new URLSearchParams(location.search).get('share'); if (shq) { history.replaceState(null, '', location.pathname); setTimeout(shareImport, 600); }
+  if (new URLSearchParams(location.search).get('t')) { S.settings.tester = true; save(); if (!new URLSearchParams(location.search).get('join')) history.replaceState(null, '', location.pathname); }
   const jq = new URLSearchParams(location.search).get('join');
   if (jq) { history.replaceState(null, '', location.pathname); if (!Sync.ok() || confirm('להצטרף למאגר המשותף החדש?')) Sync.join(jq); }
   migrateRules(); fixLists(); migrateTaxonomy();
   render();
   playIntro(false);
+  testerInit();
   Sync.run(false);
   setTimeout(() => checkUpdate(false), 4000);
 })();
@@ -2846,10 +2857,20 @@ function migrateRules() {
 // =====================================================================
 function playIntro(force) {
   const st = S.settings;
+  if (!force && isTester()) return; // אצל בודקות מדלגים על הפתיח
   const list = [];
   if (force || st.introLogo !== false) list.push('media/intro-logo.mp4?v=' + APP_VERSION);
   if (force || st.introPresenter !== false) list.push('media/intro-presenter.mp4?v=' + APP_VERSION);
   if (!list.length) return;
+  if (!force) { // הסרטון נטען ברקע והאפליקציה כבר עובדת; מציגים אותו רק אם הוא מוכן מהר (בפעם הבאה הוא כבר יהיה שמור)
+    const pv = document.createElement('video'); pv.preload = 'auto'; pv.muted = true; pv.playsInline = true; pv.src = list[0];
+    let decided = false; const t = setTimeout(() => { decided = true; }, 1500);
+    pv.oncanplay = () => { if (decided) return; decided = true; clearTimeout(t); if (document.querySelector('.modal, #tour')) return; introShow(list, false); };
+    pv.load(); return;
+  }
+  introShow(list, true);
+}
+function introShow(list, force) {
   const d = document.createElement('div'); d.id = 'splash';
   d.innerHTML = `<video playsinline webkit-playsinline preload="auto"></video>
     <div class="tap" style="position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:#f6f2ec">
@@ -2864,7 +2885,7 @@ function playIntro(force) {
   const playCur = async () => {
     v.muted = false;
     try { await v.play(); tap.style.display = 'none'; snd.style.display = 'none'; }
-    catch { tap.style.display = 'flex'; }
+    catch { if (force) tap.style.display = 'flex'; else { v.muted = true; snd.style.display = ''; v.play().catch(end); } }
   };
   const next = () => { if (i >= list.length) return end(); v.src = list[i++]; playCur(); };
   tap.querySelector('button').onclick = (e) => { e.stopPropagation(); tap.style.display = 'none'; v.muted = false; v.play().catch(() => { v.muted = true; snd.style.display = ''; v.play().catch(end); }); };
@@ -2897,6 +2918,6 @@ async function doUpdate() {
   try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch {}
   try { const regs = await navigator.serviceWorker?.getRegistrations(); for (const r of regs || []) await r.unregister(); } catch {}
   // מושכים מחדש את כל הקבצים מהשרת, בלי זיכרון מטמון של הדפדפן
-  try { await Promise.all(['./', 'index.html', 'app.js', 'rules.js', 'plan.js', 'quote.js', 'quick.js', 'sw.js', 'manifest.webmanifest', 'version.json', 'media/logo.png', 'apple-touch-icon.png'].map(u => fetch(u, { cache: 'reload' }).catch(() => {}))); } catch {}
+  try { await Promise.all(['./', 'index.html', 'app.js', 'rules.js', 'plan.js', 'quote.js', 'quick.js', 'tester.js', 'sw.js', 'manifest.webmanifest', 'version.json', 'media/logo.png', 'apple-touch-icon.png'].map(u => fetch(u, { cache: 'reload' }).catch(() => {}))); } catch {}
   location.replace(location.pathname + '?v=' + Date.now());
 }
