@@ -459,7 +459,7 @@ function open(app, p) {
   if ($('#bBgDel')) $('#bBgDel').onclick = async () => { if (!confirm('להסיר את סרטוט הרקע?')) return; await delImg(P.plan.bg.img); P.plan.bg = null; P.bgImgEl = null; changed(); rerender(); };
 }
 function rerender() { open($('#app'), P.p); }
-window.__plan = { P, clearances: (f) => clearances(f, cur()), cvWalls: (im) => cvWalls(im), props: () => renderProps() }; // לבדיקות
+window.__plan = { P, clearances: (f) => clearances(f, cur()), cvWalls: (im) => cvWalls(im), props: () => renderProps(), magic: () => { const n = straighten(P.plan.walls.filter(w => changeRule(w)?.level !== 'red')); changed(); draw(); return [n, straighten.stats]; } }; // לבדיקות
 // ---- היסטוריה: ביטול / חזרה ללא הגבלה (לכל משך העבודה על התוכנית) ----
 const HKEYS = ['walls', 'openings', 'furniture', 'bg', 'original', 'mat', 'height'];
 function histSnap() { const o = {}; for (const k of HKEYS) o[k] = P.plan[k] === undefined ? undefined : JSON.parse(JSON.stringify(P.plan[k])); return JSON.stringify(o); }
@@ -620,7 +620,7 @@ function bindPointer() {
       const inside = P.plan.walls.filter(w => pointInPoly({ x: w.x1, y: w.y1 }, poly) || pointInPoly({ x: w.x2, y: w.y2 }, poly) || pointInPoly({ x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2 }, poly));
       if (!inside.length) { draw(); return toast('לא נמצאו קירות בתוך העיגול'); }
       if (inside.some(w => changeRule(w)?.level === 'red')) toast('קירות שספר הכללים אוסר לשנות לא זזים — מיישר רק את השאר');
-      const n = straighten(inside.filter(w => changeRule(w)?.level !== 'red')); changed(); draw(); renderProps(); toast(`🪄 יושרו ${n} קירות · אפשר לבטל ב-↶`); return;
+      const n = straighten(inside.filter(w => changeRule(w)?.level !== 'red')); changed(); draw(); renderProps(); toast(magicMsg(n), 4500); return;
     }
     if (g.type === 'draw' && P.cursor) return commitPoint(P.cursor);
     if (g.type === 'wmove' || g.type === 'wend') { if (g.moved) { const cr = changeRule(g.w); if (cr) toast(cr.msg); changed(); } draw(); renderProps(); return; }
@@ -648,7 +648,12 @@ function commitPoint(pt) {
 
 // 🪄 יישור: מאחד קצוות קרובים, ומיישר כל קיר לאופקי / אנכי / 45° — קירות מחוברים נשארים מחוברים
 function straighten(walls) {
-  if (!walls.length) return 0; const STEP = AID().step, tolJoin = 30;
+  straighten.stats = { removed: 0, filled: 0, trimmed: 0 };
+  if (!walls.length) return 0; const STEP = AID().step, st = straighten.stats;
+  // הסף יחסי לגודל התוכנית — כך זה עובד גם בתוכנית קטנה וגם בתוכנית ששורטטה בגדול
+  const xs = P.plan.walls.flatMap(w => [w.x1, w.x2]), ys = P.plan.walls.flatMap(w => [w.y1, w.y2]), SZ = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 100);
+  const tolJoin = Math.max(30, SZ * 0.012), tolGap = Math.max(60, SZ * 0.04), tolStub = Math.max(25, SZ * 0.055);
+  const inSet = new Set(walls);
   // 1. סגירת פינות: קצוות קרובים → נקודה אחת
   const ends = walls.flatMap(w => [[w, 1], [w, 2]]), all = P.plan.walls.flatMap(w => [[w, 1], [w, 2]]);
   for (const [w, e] of ends) for (const [o, k] of all) if (!(o === w && k === e)) {
@@ -663,27 +668,52 @@ function straighten(walls) {
     else if (Math.abs(t) % 180 === 90) { const x = Math.round((w.x1 + w.x2) / 2 / STEP) * STEP; moveEnd(w, 1, x, w.y1); moveEnd(w, 2, x, w.y2); }
     else { const rad = t * Math.PI / 180; moveEnd(w, 2, Math.round(w.x1 + Math.cos(rad) * L), Math.round(w.y1 + Math.sin(rad) * L)); }
   }
-  // 3. חיתוך "זנבות" שבולטים מעבר לקיר אחר, והשלמת קירות שלא מגיעים עד הקיר (עד 60 ס"מ)
-  const segHit = (ax, ay, bx, by, o) => { // נקודת חיתוך בין הקו a→b לקטע o; מחזיר t לאורך a→b
+  const alive = (w) => P.plan.walls.includes(w);
+  const drop = (w) => { P.plan.walls = P.plan.walls.filter(x => x !== w); P.plan.openings = P.plan.openings.filter(o => o.wallId !== w.id); st.removed++; };
+  const ptSeg = (x, y, o) => { const ex = o.x2 - o.x1, ey = o.y2 - o.y1, L2 = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((x - o.x1) * ex + (y - o.y1) * ey) / L2)); return Math.hypot(x - (o.x1 + t * ex), y - (o.y1 + t * ey)); };
+  const freeEnd = (w, e) => { const x = w['x' + e], y = w['y' + e]; if (linkedEnds(w, e).length) return false; return !P.plan.walls.some(o => o !== w && ptSeg(x, y, o) < 2); };
+  // 3. קירות כפולים: קיר שיושב על קיר אחר (אותו קו) — נבלע בו; חפיפה חלקית — מתאחדים לקיר אחד
+  const collinear = (a, b) => { const ax = a.x2 - a.x1, ay = a.y2 - a.y1, La = Math.hypot(ax, ay) || 1, bx = b.x2 - b.x1, by = b.y2 - b.y1, Lb = Math.hypot(bx, by) || 1;
+    if (Math.abs(ax * by - ay * bx) / (La * Lb) > 0.03) return null; const ux = ax / La, uy = ay / La, off = (p, q) => Math.abs((p - a.x1) * uy - (q - a.y1) * ux);
+    if (off(b.x1, b.y1) > tolJoin * 0.5 || off(b.x2, b.y2) > tolJoin * 0.5) return null;
+    const t1 = (b.x1 - a.x1) * ux + (b.y1 - a.y1) * uy, t2 = (b.x2 - a.x1) * ux + (b.y2 - a.y1) * uy; return { lo: Math.min(t1, t2), hi: Math.max(t1, t2), La, ux, uy }; };
+  for (let again = true, guard = 0; again && guard < 50; guard++) { again = false;
+    outer: for (const a of P.plan.walls) for (const b of P.plan.walls) { if (a === b || !inSet.has(b) || len(a) < len(b)) continue; const c = collinear(a, b); if (!c) continue;
+      const ov = Math.min(c.hi, c.La) - Math.max(c.lo, 0); if (ov < Math.min(tolJoin, len(b) * 0.5)) continue; // רק נגיעה בקצה — שני קירות נפרדים, משאירים
+      const lo = Math.min(0, c.lo), hi = Math.max(c.La, c.hi), x1 = a.x1, y1 = a.y1;
+      if (lo < -1 || hi > c.La + 1) { if (!inSet.has(a)) continue; a.x1 = Math.round(x1 + c.ux * lo); a.y1 = Math.round(y1 + c.uy * lo); a.x2 = Math.round(x1 + c.ux * hi); a.y2 = Math.round(y1 + c.uy * hi); }
+      for (const o of P.plan.openings) if (o.wallId === b.id) { o.wallId = a.id; o.pos = Math.max(0, Math.min(len(a), ((b.x1 + (b.x2 - b.x1) * (o.pos / (len(b) || 1)) - a.x1) * c.ux + (b.y1 + (b.y2 - b.y1) * (o.pos / (len(b) || 1)) - a.y1) * c.uy))); }
+      P.plan.walls = P.plan.walls.filter(x => x !== b); st.removed++; again = true; break outer; } }
+  // 4. חיתוך "זנבות" שבולטים מעבר לקיר אחר, והשלמת קירות שלא מגיעים עד הקיר
+  const segHit = (ax, ay, bx, by, o, pad) => { // נקודת חיתוך בין הקו a→b לקטע o (עם שוליים pad בקצוות של o); מחזיר t לאורך a→b
     const rx = bx - ax, ry = by - ay, sx = o.x2 - o.x1, sy = o.y2 - o.y1, den = rx * sy - ry * sx; if (Math.abs(den) < 1e-9) return null;
-    const t = ((o.x1 - ax) * sy - (o.y1 - ay) * sx) / den, u = ((o.x1 - ax) * ry - (o.y1 - ay) * rx) / den;
-    return u >= -0.001 && u <= 1.001 ? t : null;
+    const t = ((o.x1 - ax) * sy - (o.y1 - ay) * sx) / den, u = ((o.x1 - ax) * ry - (o.y1 - ay) * rx) / den, pu = (pad || 0) / (Math.hypot(sx, sy) || 1);
+    return u >= -0.001 - pu && u <= 1.001 + pu ? t : null;
   };
-  let trimmed = 0;
-  for (let pass = 0; pass < 2; pass++) for (const w of walls) for (const e of [1, 2]) {
+  const fix = () => { for (let pass = 0; pass < 3; pass++) for (const w of walls) { if (!alive(w)) continue; for (const e of [1, 2]) {
     if (linkedEnds(w, e).length) continue; // קצה מחובר — לא נוגעים
     const o_ = e === 1 ? 2 : 1, ax = w['x' + o_], ay = w['y' + o_], bx = w['x' + e], by = w['y' + e], L = Math.hypot(bx - ax, by - ay); if (L < 1) continue;
     let best = null;
-    for (const o of P.plan.walls) { if (o === w) continue; const t = segHit(ax, ay, bx, by, o); if (t == null) continue;
+    for (const o of P.plan.walls) { if (o === w) continue; const t = segHit(ax, ay, bx, by, o, tolGap); if (t == null) continue;
       const over = (1 - t) * L; // כמה הקצה בולט מעבר לקיר (חיובי) או חסר עד הקיר (שלילי)
-      if (t > 0.05 && over > 2 && over < Math.max(150, L * 0.3) && (!best || over < best.over)) best = { t, over };
-      if (over < -2 && over > -60 && (!best || Math.abs(over) < Math.abs(best.over))) best = best && best.over > 0 ? best : { t, over }; }
-    if (best) { w['x' + e] = Math.round(ax + (bx - ax) * best.t); w['y' + e] = Math.round(ay + (by - ay) * best.t); trimmed++; }
-  }
-  P.plan.walls = P.plan.walls.filter(w => len(w) >= 10);
-  for (const w of walls) clampOpenings(w);
-  return walls.length;
+      if (t > 0.05 && over > 2 && over < Math.max(tolStub, 150, L * 0.3) && (!best || (best.over > 0 && over < best.over))) best = best && best.over < 0 ? best : { t, over };
+      if (over < -2 && over > -tolGap && (!best || best.over > 0 || Math.abs(over) < Math.abs(best.over))) best = { t, over }; }
+    if (best) { w['x' + e] = Math.round(ax + (bx - ax) * best.t); w['y' + e] = Math.round(ay + (by - ay) * best.t); best.over > 0 ? st.trimmed++ : st.filled++; continue; }
+    // רווח בין שני קירות על אותו קו (קצה מול קצה) — משלימים
+    for (const o of P.plan.walls) { if (o === w) continue; const c = collinear(w, o); if (!c) continue;
+      for (const k of [1, 2]) { const d = Math.hypot(o['x' + k] - bx, o['y' + k] - by), ahead = ((o['x' + k] - bx) * (bx - ax) + (o['y' + k] - by) * (by - ay)) > 0;
+        if (ahead && d > 2 && d < tolGap * 0.6 && freeEnd(o, k)) { w['x' + e] = o['x' + k]; w['y' + e] = o['y' + k]; st.filled++; break; } } }
+  } } };
+  fix();
+  // 5. שאריות: קטע קצר שנשאר "תלוי באוויר" (קצה אחד או שניים לא נוגעים בשום קיר) — מוסרים
+  for (let again = true, guard = 0; again && guard < 20; guard++) { again = false;
+    for (const w of [...walls]) { if (!alive(w)) continue; const L = len(w), f1 = freeEnd(w, 1), f2 = freeEnd(w, 2);
+      if (L < 10 || ((f1 || f2) && L < tolStub && P.plan.walls.length > 1 && !P.plan.openings.some(o => o.wallId === w.id))) { drop(w); again = true; } } }
+  fix();
+  for (const w of walls) if (alive(w)) clampOpenings(w);
+  return walls.filter(alive).length;
 }
+const magicMsg = (n) => { const s = straighten.stats || {}; return `🪄 יושרו ${n} קירות${s.removed ? ` · הוסרו ${s.removed} שאריות` : ''}${s.filled ? ` · הושלמו ${s.filled} חסרים` : ''}${s.trimmed ? ` · נחתכו ${s.trimmed} בליטות` : ''} · אפשר לבטל ב-↶`; };
 function pointInPoly(p, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; }
 function selWall() { if (P.sel?.kind !== 'wall' || P.showOriginal || P.tool !== 'select') return null; return P.plan.walls.find(x => x.id === P.sel.id) || null; }
 function hitWallEnd(pt) { const w = selWall(); if (!w) return null; const r = 22 / P.view.s; if (Math.hypot(pt.x - w.x1, pt.y - w.y1) < r) return { w, end: 1 }; if (Math.hypot(pt.x - w.x2, pt.y - w.y2) < r) return { w, end: 2 }; return null; }
@@ -846,7 +876,7 @@ function renderFBar() {
   if (P.tool === 'magic' && !P.showOriginal) {
     bar.style.display = 'flex';
     bar.innerHTML = `<div class="muted" style="width:100%;text-align:center;font-size:12px">מקיפים באצבע את האזור העקום ✍️</div><button class="btn sm" id="mgAll">🪄 יישור כל התוכנית</button><button class="btn sec sm" id="mgX">✓ סיום</button>`;
-    $('#mgAll', bar).onclick = () => { const n = straighten(P.plan.walls.filter(w => changeRule(w)?.level !== 'red')); changed(); draw(); toast(`🪄 יושרו ${n} קירות · אפשר לבטל ב-↶`); };
+    $('#mgAll', bar).onclick = () => { const n = straighten(P.plan.walls.filter(w => changeRule(w)?.level !== 'red')); changed(); draw(); toast(magicMsg(n), 4500); };
     $('#mgX', bar).onclick = () => setTool('select');
     return;
   }
