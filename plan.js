@@ -11,7 +11,7 @@ const WALL_TYPES = {
   unknown:  { name: 'לא מאומת', thick: 15, fill: 'url(#hUnknown)', c3: 0xe9e2d0 }
 };
 const OPENING_STYLES = {
-  door: { swing: 'רגילה (ציר)', double: 'כפולה', sliding: 'הזזה', pocket: 'כיס (נכנסת לקיר)', accordion: 'הרמוניקה', pivot: 'פיבוט (ציר מרכזי)' },
+  door: { open: 'פתח חופשי (בלי דלת)', swing: 'רגילה (ציר)', double: 'כפולה', sliding: 'הזזה', pocket: 'כיס (נכנסת לקיר)', accordion: 'הרמוניקה', pivot: 'פיבוט (ציר מרכזי)' },
   window: { casement: 'נפתח (כנף)', sliding: 'הזזה', fixed: 'קבוע (לא נפתח)' }
 };
 const OPENING_TIPS = {
@@ -89,7 +89,8 @@ function snapThick(cm) { const a = thickStd(); return a.reduce((p, q) => Math.ab
 function PR() {
   const base = window.PLAN_RULES, c = (typeof S !== 'undefined' && S.custom && S.custom.plan) || {};
   const walls = {}; for (const k of Object.keys(base.walls)) walls[k] = { ...base.walls[k], ...((c.walls || {})[k] || {}) };
-  return { walls, furn: { ...base.furn, ...(c.furn || {}) }, open: { ...base.open, ...(c.open || {}) }, thick: c.thick || base.thick, ticks: { ...(base.ticks || {}), ...(c.ticks || {}) } };
+  return { walls, furn: { ...base.furn, ...(c.furn || {}) }, open: { ...base.open, ...(c.open || {}) }, thick: c.thick || base.thick, ticks: { ...(base.ticks || {}), ...(c.ticks || {}) },
+    infra: Object.fromEntries(Object.keys(base.infra || {}).map(k => [k, { ...base.infra[k], ...((c.infra || {})[k] || {}) }])) };
 }
 const WR = (w) => PR().walls[w.type || 'unknown'] || PR().walls.unknown;
 // כללי מרווח לריהוט — המספרים מספר הכללים
@@ -224,7 +225,7 @@ function planSVG(pl, opts = {}) {
       const bx = hx + px * w.thick / 2, by = hy + py * w.thick / 2, tx = bx + px * W, ty = by + py * W, ex = bx + ux * W, ey = by + uy * W;
       ln(bx, by, tx, ty, 2); arc(bx, by, W, tx, ty, ex, ey, (px * uy - py * ux) > 0 ? 1 : 0);
     };
-    if (o.kind === 'door') {
+    if (o.kind === 'door' && st !== 'open') {
       if (st === 'double') { leaf(a.x, a.y, a.ux, a.uy, o.width / 2, o.flip); leaf(b.x, b.y, -a.ux, -a.uy, o.width / 2, o.flip); }
       else if (st === 'sliding') { const off = w.thick / 2 + 4; const f = o.flip ? -1 : 1; ln(a.x - a.uy * off * f, a.y + a.ux * off * f, b.x + a.ux * o.width * 0.9 - a.uy * off * f, b.y + a.uy * o.width * 0.9 + a.ux * off * f, 3); ln(a.x, a.y, b.x, b.y, 1, `${4 * sw} ${3 * sw}`); }
       else if (st === 'pocket') { ln(a.x, a.y, b.x, b.y, 3); ln(b.x, b.y, b.x + a.ux * o.width, b.y + a.uy * o.width, 1.5, `${4 * sw} ${3 * sw}`); }
@@ -266,6 +267,7 @@ function planSVG(pl, opts = {}) {
     let ang = Math.atan2(m.uy, m.ux) * 180 / Math.PI; if (ang > 90 || ang < -90) ang += 180;
     parts.push(`<text x="${tx}" y="${ty}" font-size="${12 / s}" text-anchor="middle" dominant-baseline="middle" transform="rotate(${ang} ${tx} ${ty})" fill="#5a524b" stroke="#fff" stroke-width="${3 / s}" paint-order="stroke">${fmt(L)}</text>`);
   }
+  parts.push(infraSVG(pl, s));
   return parts.join('');
 }
 const DEFS = `<defs><pattern id="hatchMamad" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)"><rect width="8" height="8" fill="#5c5c5c"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d0d0d0" stroke-width="2"/></pattern>
@@ -389,7 +391,7 @@ function open(app, p) {
         <span class="chip" data-t="wall">🧱 קיר</span><span class="chip" data-t="door">🚪 דלת</span><span class="chip" data-t="window">🪟 חלון</span><span class="chip" data-t="furn">🛋️ ריהוט</span>
       </div>
       <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center">
-        <span class="chip" data-t="magic">🪄 יישור קסם</span>
+        <span class="chip" data-t="magic">🪄 יישור קסם</span><span class="chip" data-t="infra" id="tInfra">⚡ תשתיות</span><span class="chip" id="tAlt">💡 חלופות</span>${P.plan.bg ? '<span class="chip" id="tMarks">🤖 זיהוי סימונים</span>' : ''}
         <span class="chip ${AID().rulers ? 'on' : ''}" id="aRul">📏 סרגלים</span><span class="chip ${AID().loupe ? 'on' : ''}" id="aLoupe">🔍 מגדלת</span><span class="chip ${AID().pro ? 'on' : ''}" id="aPro">📐 סגנון מקצועי</span>
         <select id="aScale" style="padding:5px 8px;width:auto"><option value="0">קנה מידה: חופשי</option>${[20, 50, 100].map(v => `<option value="${v}" ${AID().scale === v ? 'selected' : ''}>1:${v}</option>`).join('')}</select>
         <select id="aStep" style="padding:5px 8px;width:auto">${[2, 5].map(v => `<option value="${v}" ${AID().step === v ? 'selected' : ''}>דיוק ${v} ס"מ${AID().scale && scaleTick() === v ? ' (פס אחד)' : ''}</option>`).join('')}</select></div>
@@ -463,7 +465,7 @@ function open(app, p) {
 function rerender() { open($('#app'), P.p); }
 window.__plan = { P, clearances: (f) => clearances(f, cur()), cvWalls: (im) => cvWalls(im), props: () => renderProps(), magic: () => { const n = straighten(P.plan.walls.filter(w => changeRule(w)?.level !== 'red')); changed(); draw(); return [n, straighten.stats]; } }; // לבדיקות
 // ---- היסטוריה: ביטול / חזרה ללא הגבלה (לכל משך העבודה על התוכנית) ----
-const HKEYS = ['walls', 'openings', 'furniture', 'bg', 'original', 'mat', 'height'];
+const HKEYS = ['walls', 'openings', 'furniture', 'bg', 'original', 'mat', 'height', 'infra'];
 function histSnap() { const o = {}; for (const k of HKEYS) o[k] = P.plan[k] === undefined ? undefined : JSON.parse(JSON.stringify(P.plan[k])); return JSON.stringify(o); }
 function changed() {
   P.p.updated = Date.now(); save();
@@ -503,7 +505,7 @@ function setTool(t) {
   if (P.showOriginal && ['wall', 'door', 'window', 'furn'].includes(t)) { toast('במצב "לפני" אי אפשר לערוך. עוברים ל"אחרי".'); t = 'select'; }
   P.tool = t; P.chain = null; P.cursor = null; document.body.classList.remove('toolsOpen'); document.querySelectorAll('#fsbar [data-ft]').forEach(c => c.classList.toggle('on', c.dataset.ft === t));
   if (t === 'furn' && !P.furnType) setTimeout(furnPicker, 50);
-  document.querySelectorAll('#tools .chip, [data-t="magic"]').forEach(c => c.classList.toggle('on', c.dataset.t === t));
+  document.querySelectorAll('#tools .chip, [data-t="magic"], [data-t="infra"]').forEach(c => c.classList.toggle('on', c.dataset.t === t));
   $('#wtSel').value = P.wallType;
   $('#chainBar').style.display = 'none'; renderFBar();
   const hints = {
@@ -521,6 +523,8 @@ function setTool(t) {
 }
 function bindTools() {
   document.querySelectorAll('[data-t="magic"]').forEach(c => c.onclick = () => setTool('magic'));
+  if ($('#tInfra')) $('#tInfra').onclick = () => { P.infraOff = false; P.infraA = null; setTool('infra'); renderProps(); };
+  if ($('#tAlt')) $('#tAlt').onclick = altDialog; if ($('#tMarks')) $('#tMarks').onclick = aiPlanMarks;
   $('#aRul').onclick = () => { S.settings.planRulers = !AID().rulers; save(); $('#aRul').classList.toggle('on', AID().rulers); draw(); };
   $('#aLoupe').onclick = () => { S.settings.planLoupe = !AID().loupe; save(); $('#aLoupe').classList.toggle('on', AID().loupe); toast(AID().loupe ? 'מגדלת פעילה — מופיעה בזמן שרטוט וגרירה' : 'מגדלת כבויה'); };
   $('#aPro').onclick = () => { S.settings.planPro = !AID().pro; save(); $('#aPro').classList.toggle('on', AID().pro); draw(); };
@@ -852,6 +856,7 @@ function furnPicker() {
   });
 }
 function onTap(pt) {
+  if (P.tool === 'infra') { infraTap(pt); return; }
   if (P.tool === 'furn' && P.furnType) {
     const d = FURN[P.furnType];
     const f = { id: 'f' + uid(), type: P.furnType, x: Math.round(pt.x / 5) * 5, y: Math.round(pt.y / 5) * 5, rot: 0, w: d.w, d: d.d };
@@ -865,16 +870,18 @@ function onTap(pt) {
     const d = OPENING_DEF[P.tool], L = len(h.w);
     const width = Math.min(d.width, L - 10); if (width < 40) return toast('הקיר קצר מדי לפתח');
     const pos = Math.max(width / 2, Math.min(L - width / 2, h.pos));
+    if (!infraOpenCheck(h.w, pos, width)) return;
     const o = { id: 'o' + uid(), wallId: h.w.id, kind: P.tool, pos, width, height: d.height, sill: d.sill };
     P.plan.openings.push(o); P.sel = { kind: 'opening', id: o.id }; changed(); draw(); renderProps(); return;
   }
+  if (infraTap(pt)) return;
   const o = hitOpening(pt); if (o) { P.sel = { kind: 'opening', id: o.id }; draw(); renderProps(); return; }
   const h = hitWall(pt); P.sel = h ? { kind: 'wall', id: h.w.id } : null; draw(); renderProps();
 }
 
 // ---------------- פאנל מאפיינים ----------------
 function renderFBar() {
-  const bar = $('#fbar'); if (!bar) return; const f = selFurn(), wsel = selWall();
+  const bar = $('#fbar'); if (!bar) return; if (infraBar(bar)) return; const f = selFurn(), wsel = selWall();
   if (P.tool === 'magic' && !P.showOriginal) {
     bar.style.display = 'flex';
     bar.innerHTML = `<div class="muted" style="width:100%;text-align:center;font-size:12px">מקיפים באצבע את האזור העקום ✍️</div><button class="btn sm" id="mgAll">🪄 יישור כל התוכנית</button><button class="btn sec sm" id="mgX">✓ סיום</button>`;
@@ -999,9 +1006,7 @@ function renderProps() {
     };
     $('#wcp').onclick = () => copyWallDialog(w);
     $('#wdel').onclick = () => {
-      if (!checkRule(deleteRule(w))) return;
-      P.plan.walls = P.plan.walls.filter(x => x !== w); P.plan.openings = P.plan.openings.filter(o => o.wallId !== w.id);
-      P.sel = null; changed(); draw(); renderProps();
+      removeWallFlow(w, () => { P.sel = null; changed(); draw(); renderProps(); });
     };
   } else {
     const o = pl.openings.find(x => x.id === P.sel.id); const w = o && pl.walls.find(x => x.id === o.wallId);
@@ -1167,10 +1172,11 @@ function cvImportUI(out, cv, im, dataURL, known, closeAll, tryAI) {
     if (P.plan.walls.length && !confirm(`להחליף את מה שכבר משורטט ב-${walls.length} הקירות שזוהו? (אפשר לבטל ב-↶)`)) return;
     P.plan.walls = walls; P.plan.openings = [];
     P.plan.bg = { img: await putImg(dataURL), w: im.width, h: im.height, scale: cmPx * cv.sc, x: 0, y: 0, opacity: 0.3 };
+    P.plan.original = clone({ walls: P.plan.walls, openings: [], furniture: P.plan.furniture || [] }); P.showOriginal = false; // תוכנית שהועלתה = "מצב קיים": ספר הכללים חל על הקירות שלה
     changed(); P.fitted = null; closeAll(); rerender();
     const ts = [...new Set(walls.map(w => w.thick))].sort((p, q) => q - p);
     modal('✓ התוכנית נבנתה', `<div class="rule green"><span class="dot green"></span><div>${walls.length} קירות · עוביים שזוהו: ${ts.join(', ')} ס"מ</div></div>
-      <div class="muted" style="margin-top:8px">קירות של 25 ס"מ ומעלה סומנו כחיצוניים, השאר כפנימיים. לוחצים על קיר כדי לשנות סוג (נושא / ממ"ד) או עובי. דלתות וחלונות מוסיפים בכלים 🚪 🪟 — במקומות הפתוחים בקיר.</div>
+      <div class="rule orange" style="margin-top:8px"><span class="dot orange"></span><div>התוכנית נשמרה כ"מצב קיים" — מעכשיו ספר הכללים שומר על הקירות שלה. השלב הבא: לסמן אילו קירות נושאים / ממ"ד (לוחצים על קיר), ואיפה עוברים חשמל ומים (⚡ תשתיות, או 🤖 זיהוי סימונים).</div></div><div class="muted" style="margin-top:8px">קירות של 25 ס"מ ומעלה סומנו כחיצוניים, השאר כפנימיים. לוחצים על קיר כדי לשנות סוג (נושא / ממ"ד) או עובי. דלתות וחלונות מוסיפים בכלים 🚪 🪟 — במקומות הפתוחים בקיר.</div>
       <button class="btn full" style="margin-top:10px" id="ap3d">🏠 לראות בתלת־ממד</button>`, (b2, c2) => { $('#ap3d', b2).onclick = () => { c2(); open3D(P.plan); }; });
   };
 }
@@ -1241,6 +1247,7 @@ Rules: include every wall segment (split walls at corners and T-junctions); stra
         P.plan.walls = walls; P.plan.openings = openings;
         if (P.plan.bg?.img) {} // הרקע הקודם נשאר במאגר — כדי שביטול יחזיר אותו
         P.plan.bg = { img: await putImg(dataURL), w: W, h: H, scale: cmPerPx, x: 0, y: 0, opacity: 0.35 };
+        P.plan.original = clone({ walls: P.plan.walls, openings: P.plan.openings, furniture: P.plan.furniture || [] }); P.showOriginal = false;
         changed(); P.fitted = null; close(); rerender();
         modal('✓ התוכנית זוהתה', `<div class="rule green"><span class="dot green"></span><div>${walls.length} קירות · ${openings.length} פתחים${(j.rooms || []).length ? ' · חדרים: ' + j.rooms.map(r => esc(r.name || '')).filter(Boolean).join(', ') : ''}</div></div>
           <div class="muted" style="margin-top:8px">${esc(scaleNote)}</div>${j.notes ? `<div class="muted" style="margin-top:6px">📝 ${esc(j.notes)}</div>` : ''}
@@ -1459,7 +1466,7 @@ async function open3D(plan) {
     <div id="c3" style="position:absolute;inset:0"></div>
     <div style="position:absolute;top:calc(10px + var(--safe-t));right:10px;left:10px;display:flex;gap:6px;flex-wrap:wrap;z-index:2">
       <button class="btn sm" id="x3">✕ סגירה</button>
-      <button class="btn sec sm" id="mOrbit">🔄 מבט על</button><button class="btn sec sm" id="mWalk">🚶 הליכה</button><button class="btn sec sm" id="mCut">🧱 קירות מלאים</button><button class="btn sec sm" id="mCeil">💡 תקרה</button>
+      <button class="btn sec sm" id="mOrbit">🔄 מבט על</button><button class="btn sec sm" id="mWalk">🚶 הליכה</button><button class="btn sec sm" id="mCut">🧱 קירות מלאים</button><button class="btn sec sm" id="mCeil">💡 תקרה</button><button class="btn sec sm" id="mInf">⚡ תשתיות</button>
       <button class="btn sm" id="mAdd">➕ הוספה</button><button class="btn sec sm" id="mMat">🎨 חומרים</button><button class="btn sec sm" id="mTour">🎬 סרטון סיור</button><button class="btn sec sm" id="mRec">⏺️ הקלטה</button>
       ${plan.original ? '<button class="btn sec sm" id="mBA">לפני / אחרי</button>' : ''}</div>
     <div id="joy" style="position:absolute;bottom:calc(24px + var(--safe-b));left:24px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.35);border:2px solid rgba(255,255,255,.8);display:none;z-index:2;touch-action:none">
@@ -1496,6 +1503,7 @@ async function open3D(plan) {
   const lamp = new THREE.PointLight(0xfff1dc, 0, 12, 1); scene.add(lamp); // "מנורה" שהולכת עם המבקר — בפנים יש תקרה שחוסמת את השמש
   const sun = new THREE.DirectionalLight(0xfff1dc, hasEnv ? 2.0 : 1.3); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 5; scene.add(sun); scene.add(sun.target);
   const group = new THREE.Group(); scene.add(group);
+  let infG = null; const wallMeshes = [];
   let showing = plan, ceiling = null, walking = false, ceilOn = null; // ceilOn: null = אוטומטי (מוצגת בהליכה, מוסתרת במבט על)
   const ceilShow = () => { if (ceiling) ceiling.visible = ceilOn == null ? walking : ceilOn; };
   const H = (plan.height || 280) / 100;
@@ -1521,7 +1529,7 @@ async function open3D(plan) {
   const baseM = new THREE.MeshStandardMaterial({ color: 0xf7f5f1, roughness: 0.45 }), gypM = new THREE.MeshStandardMaterial({ color: 0xfbfaf8, roughness: 0.95 });
   const ledM = new THREE.MeshStandardMaterial({ color: 0xfff0d2, emissive: 0xffd9a0, emissiveIntensity: 1.6, roughness: 1 }), spotM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2dc, emissiveIntensity: 3, roughness: 1 }), rimM = new THREE.MeshStandardMaterial({ color: 0xe9e6e1, roughness: 0.5, metalness: 0.3 });
   let build = async function (pl) {
-    while (group.children.length) { const c = group.children.pop(); c.geometry?.dispose(); }
+    wallMeshes.length = 0; while (group.children.length) { const c = group.children.pop(); c.geometry?.dispose(); }
     walls2 = [];
     const xs = pl.walls.flatMap(w => [w.x1, w.x2]), ys = pl.walls.flatMap(w => [w.y1, w.y2]);
     const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
@@ -1541,11 +1549,11 @@ async function open3D(plan) {
       const L = len(w) / 100, ang = Math.atan2(w.y2 - w.y1, w.x2 - w.x1), T = w.thick / 100;
       const custom = w.type === 'interior' || w.type === 'exterior' || w.type === 'unknown' || !w.type;
       const mat = new THREE.MeshStandardMaterial({ color: custom ? new THREE.Color(plan.mat.wall) : (WALL_TYPES[w.type] || WALL_TYPES.interior).c3, roughness: 0.92, bumpMap: plaster, bumpScale: 0.35, envMapIntensity: 0.5, side: THREE.DoubleSide }); wallMats.push(mat);
-      const ops = pl.openings.filter(o => o.wallId === w.id).map(o => ({ a: (o.pos - o.width / 2) / 100, b: (o.pos + o.width / 2) / 100, bot: (o.kind === 'door' ? 0 : o.sill) / 100, top: ((o.kind === 'door' ? 0 : o.sill) + o.height) / 100, kind: o.kind })).sort((p, q) => p.a - q.a);
+      const ops = pl.openings.filter(o => o.wallId === w.id).map(o => ({ a: (o.pos - o.width / 2) / 100, b: (o.pos + o.width / 2) / 100, bot: (o.kind === 'door' ? 0 : o.sill) / 100, top: ((o.kind === 'door' ? 0 : o.sill) + o.height) / 100, kind: o.kind, style: o.style })).sort((p, q) => p.a - q.a);
       walls2.push({ x1: w.x1 / 100, z1: w.y1 / 100, x2: w.x2 / 100, z2: w.y2 / 100, T, L, doors: ops.filter(o => o.kind === 'door') });
       const piece = (s0, s1, y0, y1, material = mat, thick = T) => {
         if (s1 - s0 < 0.005 || y1 - y0 < 0.005) return;
-        const g = new THREE.BoxGeometry(s1 - s0, y1 - y0, thick); const mesh = new THREE.Mesh(g, material);
+        const g = new THREE.BoxGeometry(s1 - s0, y1 - y0, thick); const mesh = new THREE.Mesh(g, material); mesh.userData.wid = w.id; wallMeshes.push(mesh);
         const mid = (s0 + s1) / 2; mesh.castShadow = material !== glass; mesh.receiveShadow = true;
         mesh.position.set(w.x1 / 100 + Math.cos(ang) * mid, (y0 + y1) / 2, w.y1 / 100 + Math.sin(ang) * mid);
         mesh.rotation.y = -ang; group.add(mesh);
@@ -1567,7 +1575,7 @@ async function open3D(plan) {
         const fT = T + 0.02, fw = 0.05;
         piece(o.a - fw, o.a, o.bot, Math.min(o.top, H), frameM, fT); piece(o.b, o.b + fw, o.bot, Math.min(o.top, H), frameM, fT);
         if (o.top < H) piece(o.a - fw, o.b + fw, o.top, Math.min(o.top + fw, H), frameM, fT);
-        if (o.kind === 'door') { // כנף דלת פתוחה חלקית + ידית
+        if (o.kind === 'door' && o.style !== 'open') { // כנף דלת פתוחה חלקית + ידית
           const hg = new THREE.Group(); hg.position.set(w.x1 / 100 + Math.cos(ang) * o.a, 0, w.y1 / 100 + Math.sin(ang) * o.a); hg.rotation.y = -ang - 1.15;
           const leafW = o.b - o.a, leafH = Math.min(o.top, H) - 0.01, leaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, leafH, 0.04), (() => { const lm = fmat(THREE, 'woodLight').clone(); wallMats.push(lm); return lm; })());
           leaf.position.set(leafW / 2, leafH / 2, 0); leaf.castShadow = true; hg.add(leaf);
@@ -1585,6 +1593,7 @@ async function open3D(plan) {
       // כמה מקורות אור אמיתיים, מפוזרים (לא יותר מ-5 — כדי שירוץ חלק גם בטלפון)
       const chosen = []; if (pts.length) { chosen.push(pts[Math.floor(pts.length / 2)]); while (chosen.length < Math.min(5, pts.length)) { let bp = null, bd = -1; for (const q of pts) { const d = Math.min(...chosen.map(c => Math.hypot(c[0] - q[0], c[1] - q[1]))); if (d > bd) { bd = d; bp = q; } } if (bd < 1.5) break; chosen.push(bp); } }
       for (const [x, z] of chosen) { const pl2 = new THREE.PointLight(0xffe2bd, 3.2, 8, 2); pl2.position.set(x, H - 0.25, z); ceiling.add(pl2); } }
+    infG = infra3D(THREE, pl); infG.visible = !P.infraOff; group.add(infG);
     applyCut();
     return { cx: (minx + maxx) / 200, cz: (miny + maxy) / 200, size: Math.max(maxx - minx, maxy - miny) / 100, minx: minx / 100, maxx: maxx / 100, minz: miny / 100, maxz: maxy / 100 };
   }
@@ -1683,6 +1692,7 @@ async function open3D(plan) {
   }
   orbit();
   $('#mOrbit', m).onclick = orbit; $('#mWalk', m).onclick = walk;
+  $('#mInf', m).onclick = () => { P.infraOff = !P.infraOff; if (infG) infG.visible = !P.infraOff; toast(P.infraOff ? 'התשתיות מוסתרות' : (plan.infra || []).length ? 'התשתיות מוצגות (נראות גם דרך הקירות)' : 'עדיין לא סומנו תשתיות — מסמנים בשרטוט, בכלי "⚡ תשתיות"', 3500); };
   $('#mCeil', m).onclick = () => { ceilOn = !(ceilOn == null ? walking : ceilOn); ceilShow(); toast(ceilOn ? 'התקרה מוצגת' : 'התקרה מוסתרת'); };
   $('#mCut', m).onclick = () => { cutOn = !cutOn; applyCut(); $('#mCut', m).textContent = cutOn ? '🧱 קירות מלאים' : '✂️ קירות חתוכים'; };
   if ($('#mBA', m)) $('#mBA', m).onclick = async () => {
@@ -1692,6 +1702,16 @@ async function open3D(plan) {
   // ---- עריכה בתוך התלת־ממד: הוספה בנגיעה, בחירה, גרירה על הרצפה, סיבוב, גודל, מחיקה ----
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   let placing = null, sel3 = null, drag3 = null, tap0 = null;
+  function wall3Panel(w) { // נגיעה בקיר בתלת־ממד: מה מותר לעשות בו, ואפשרות להסיר — עם אותן בדיקות וחלופות
+    select3(null); const c = wallRemoveCheck(w), r = WR(w), tag = { red: '⛔ אסור להסיר', orange: '⚠️ הסרה רק עם איש מקצוע', green: '✓ מותר להסיר' }[c.level];
+    ED.style.display = 'block'; ED.style.bottom = `calc(${walking ? 150 : 10}px + var(--safe-b))`;
+    ED.innerHTML = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><b style="flex:1;font-size:14px">🧱 ${esc(r.name)} · ${Math.round(len(w))} ס"מ · עובי ${w.thick}</b><span style="font-size:12px;font-weight:700;color:${c.level === 'red' ? '#c0392b' : c.level === 'orange' ? '#b9770e' : '#2e8b57'}">${tag}</span></div>
+      ${c.hits.length ? `<div class="muted" style="font-size:12px;margin-bottom:6px">עובר בקיר: ${[...new Set(c.hits.map(h => (INFRA[h.n.type] || INFRA.elec).icon + ' ' + (INFRA[h.n.type] || INFRA.elec).name))].join(' · ')}</div>` : ''}
+      <div style="display:flex;gap:6px;justify-content:center"><button class="btn ${c.level === 'green' ? 'danger' : 'sec'} sm" id="w3del">${c.level === 'green' ? '🗑️ הסרת הקיר' : '💡 הסרה / חלופות'}</button><button class="btn sm" id="w3ok">✓</button></div>`;
+    $('#w3ok', ED).onclick = () => { ED.style.display = 'none'; };
+    $('#w3del', ED).onclick = () => removeWallFlow(w, async () => { ED.style.display = 'none'; changed(); info = await build(showing); });
+  }
+  function hitWall3(e) { setNdc(e); const hs = ray.intersectObjects(wallMeshes.filter(o => o.parent), false).filter(h => !(cutOn && !walking) || h.point.y <= 1.11); /* החלק החתוך של הקיר לא נראה — אז גם לא נבחר */ if (!hs.length) return null; return plan.walls.find(w => w.id === hs[0].object.userData.wid) || null; }
   const ED = $('#ed3', m), PH = $('#placeHint', m);
   const setNdc = (e) => { const r = renderer.domElement.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera); };
   const furnOf = (id) => (plan.furniture || []).find(x => x.id === id);
@@ -1764,7 +1784,8 @@ async function open3D(plan) {
     if (drag3 && e.pointerId === drag3.id) { drag3 = null; controls.enabled = !walking; changed(); select3(sel3); return; }
     if (!tap0 || Math.hypot(e.clientX - tap0.x, e.clientY - tap0.y) > 8 || Date.now() - tap0.t > 450) return;
     if (placing) return placeAt(e);
-    const h = hitFurn3(e); select3(h ? h.f : null);
+    const h = hitFurn3(e); if (!h && showing === plan) { const w = hitWall3(e); if (w) return wall3Panel(w); }
+    select3(h ? h.f : null);
   }, true);
   // ---- חומרים ----
   // 🎨 מגירת חומרים בתחתית — גוללים לצדדים ורואים את השינוי מיד בתלת־ממד (בלי חלון שמסתיר)
@@ -1921,5 +1942,216 @@ function printSVG(plan) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minx} ${miny} ${W} ${Hh}" style="width:100%;max-height:600px">${DEFS}${inner}</svg>`;
 }
 
+// =====================================================================
+// ⚡💧 תשתיות בתוכנית (חשמל, מים, ביוב, גז, מיזוג) — סימון, אזהרות לפני הריסה/פתח, וחלופות
+// =====================================================================
+const INFRA = {
+  elec:  { name: 'קו חשמל', icon: '⚡', color: '#e0a100', who: 'חשמלאי מוסמך', y: 2.3 },
+  water: { name: 'צנרת מים', icon: '💧', color: '#1e88e5', who: 'אינסטלטור', y: 0.35 },
+  drain: { name: 'ביוב / ניקוז (קולטן)', icon: '🚽', color: '#6d4c41', who: 'אינסטלטור ומהנדס', y: 0.12 },
+  gas:   { name: 'קו גז', icon: '🔥', color: '#e53935', who: 'טכנאי גז מורשה', y: 0.55 },
+  ac:    { name: 'מיזוג / תעלה', icon: '❄️', color: '#00acc1', who: 'טכנאי מיזוג', y: 2.45 }
+};
+const infraRule = (type, act) => (PR().infra?.[type] || {})[act] || 'orange';
+const planInfra = (pl) => (pl.infra = pl.infra || []);
+const LV = { green: 0, orange: 1, red: 2 }, worst = (a, b) => LV[a] >= LV[b] ? a : b;
+
+// החלק של קו התשתית שעובר בתוך גוף הקיר → טווח [a,b] בס"מ לאורך הקיר
+function infraSpan(w, n) {
+  const L = len(w); if (L < 1) return null; const ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, hw = (w.thick || 10) / 2 + 8;
+  const loc = (x, y) => [(x - w.x1) * ux + (y - w.y1) * uy, -(x - w.x1) * uy + (y - w.y1) * ux];
+  let [t1, n1] = loc(n.x1, n.y1), [t2, n2] = loc(n.x2, n.y2), lo = 0, hi = 1;
+  const clip = (p, q) => { if (Math.abs(p) < 1e-9) return q >= 0; const r = q / p; if (p < 0) { if (r > hi) return false; if (r > lo) lo = r; } else { if (r < lo) return false; if (r < hi) hi = r; } return true; };
+  const dt = t2 - t1, dn = n2 - n1;
+  if (!(clip(-dt, t1) && clip(dt, L - t1) && clip(-dn, n1 + hw) && clip(dn, hw - n1))) return null;
+  let a = t1 + dt * lo, b = t1 + dt * hi; if (a > b) [a, b] = [b, a]; if (b - a < 20) { const c = (a + b) / 2; a = c - 10; b = c + 10; } // חצייה — רצועה קטנה
+  return [Math.max(0, a), Math.min(L, b)];
+}
+function infraOnWall(w, pl = P.plan) { return planInfra(pl).map(n => ({ n, span: infraSpan(w, n) })).filter(h => h.span); }
+// מה מונע / מגביל את הסרת הקיר: כלל הקיר עצמו + התשתיות שעוברות בו
+function wallRemoveCheck(w) {
+  const reasons = [], wr = deleteRule(w); let level = 'green';
+  if (wr) { reasons.push({ level: wr.level, text: wr.msg, wall: true }); level = worst(level, wr.level); }
+  const hits = infraOnWall(w);
+  for (const h of hits) { const t = INFRA[h.n.type] || INFRA.elec, lv = infraRule(h.n.type, 'remove'); if (lv === 'green') continue; level = worst(level, lv);
+    reasons.push({ level: lv, text: `${t.icon} ${t.name} עובר בקיר (${Math.round(h.span[1] - h.span[0])} ס"מ). ${lv === 'red' ? 'ספר הכללים אוסר להרוס קיר שהוא עובר בו.' : `אפשר רק אחרי העתקה על ידי ${t.who}.`}` }); }
+  return { level, reasons, hits, wallLevel: wr ? wr.level : 'green' };
+}
+// הקטעים הפנויים מתשתית לאורך הקיר
+function freeSpans(w, hits, pad = 15) {
+  const L = len(w), busy = hits.map(h => [Math.max(0, h.span[0] - pad), Math.min(L, h.span[1] + pad)]).sort((a, b) => a[0] - b[0]), out = []; let s = 0;
+  for (const [a, b] of busy) { if (a - s > 1) out.push([s, a]); s = Math.max(s, b); } if (L - s > 1) out.push([s, L]); return out;
+}
+function doRemoveWall(w) { P.plan.walls = P.plan.walls.filter(x => x !== w); P.plan.openings = P.plan.openings.filter(o => o.wallId !== w.id); }
+// 🧱 הסרת קיר — עם בדיקת כללים, ואם יש מניעה: חלופות אוטומטיות לבחירה
+function removeWallFlow(w, done) {
+  const c = wallRemoveCheck(w);
+  if (c.level === 'green') { doRemoveWall(w); return done(); }
+  const L = len(w), free = freeSpans(w, c.hits).sort((a, b) => (b[1] - b[0]) - (a[1] - a[0])), big = free[0], bigW = big ? big[1] - big[0] : 0;
+  const opn = openingRule(w, 'door'), canOpen = (!opn || opn.level !== 'red') && bigW >= 70, infraRed = c.hits.some(h => infraRule(h.n.type, 'remove') === 'red');
+  const canPartial = c.wallLevel !== 'red' && c.hits.length && free.some(f => f[1] - f[0] >= 40);
+  const canForce = c.level !== 'red';
+  const WR_ = WR(w), alts = [];
+  if (canPartial) alts.push({ k: 'partial', t: '✂️ הסרה חלקית', d: `מסירים רק את החלקים הפנויים (${free.filter(f => f[1] - f[0] >= 40).map(f => Math.round(f[1] - f[0]) + ' ס"מ').join(' + ')}) ומשאירים קטע קיר במקום שבו עוברת התשתית.` });
+  if (canOpen) alts.push({ k: 'open', t: '🚪 פתח רחב במקום הריסה', d: `פותחים מעבר של עד ${Math.round(Math.min(bigW, 240))} ס"מ בחלק ${c.hits.length ? 'הפנוי מתשתית' : 'הקיר'}${opn ? ' (דורש אישור איש מקצוע)' : ''}. הקיר והקורה שמעליו נשארים.` });
+  if (canForce) alts.push({ k: 'force', t: c.hits.length ? '🔧 להסיר ולהעתיק את התשתית' : '🔧 להסיר בכל זאת — באחריות איש מקצוע', d: `מסירים את כל הקיר. ${c.hits.length ? 'התשתית תסומן "להעתקה" — ' + [...new Set(c.hits.map(h => (INFRA[h.n.type] || INFRA.elec).who))].join(', ') + '.' : 'באחריות איש מקצוע.'}` });
+  alts.push({ k: 'ai', t: '🤖 רעיונות נוספים מה-AI', d: 'ה-AI מציע חלופות תכנון לפי סוג הקיר והתשתיות (טקסט בלבד — לא משנה את התוכנית).' });
+  modal(c.level === 'red' ? '⛔ אי אפשר להסיר את הקיר הזה' : '⚠️ לפני שמסירים את הקיר', `
+    <div class="muted" style="margin-bottom:6px">${esc(WR_.name)} · ${Math.round(L)} ס"מ</div>
+    ${c.reasons.map(r => `<div class="rule ${r.level}"><span class="dot ${r.level}"></span><div>${esc(r.text)}</div></div>`).join('')}
+    <h3 style="margin:12px 0 6px">חלופות</h3>
+    ${alts.map(a => `<button class="card" data-alt="${a.k}" style="display:block;width:100%;text-align:right;margin:0 0 8px;border:1px solid var(--line)"><b>${a.t}</b><div class="muted" style="font-size:13px">${esc(a.d)}</div></button>`).join('')}
+    <div id="altAI"></div>
+    <button class="btn sec full" id="altNo">ביטול — להשאיר את הקיר</button>`, (b, close) => {
+    $('#altNo', b).onclick = close;
+    b.querySelectorAll('[data-alt]').forEach(bt => bt.onclick = async () => {
+      const k = bt.dataset.alt;
+      if (k === 'force') { c.hits.forEach(h => h.n.moved = true); doRemoveWall(w); close(); toast('הקיר הוסר · התשתית סומנה "להעתקה"', 3500); return done(); }
+      if (k === 'open') { const a0 = big[0] + (big[0] < 1 ? 0 : 10), a1 = big[1] - (big[1] > L - 1 ? 0 : 10), width = Math.round(Math.min(a1 - a0, 240)), pos = a1 - a0 > 240 ? (a0 + a1) / 2 : a0 + width / 2, d = OPENING_DEF.door; // צמוד לקצה הקיר כשאפשר — בלי להשאיר "עמודון" מיותר
+        P.plan.openings.push({ id: 'o' + uid(), wallId: w.id, kind: 'door', pos, width, height: d.height, sill: 0, style: 'open' }); close(); toast(`נפתח מעבר של ${width} ס"מ`, 3500); return done(); }
+      if (k === 'partial') { const keep = [], Lw = len(w), ux = (w.x2 - w.x1) / Lw, uy = (w.y2 - w.y1) / Lw; let s = 0;
+        for (const f of free.filter(f => f[1] - f[0] >= 40).sort((a, b2) => a[0] - b2[0])) { if (f[0] - s > 1) keep.push([s, f[0]]); s = f[1]; } if (Lw - s > 1) keep.push([s, Lw]);
+        const ops = P.plan.openings.filter(o => o.wallId === w.id); doRemoveWall(w);
+        for (const [a, e] of keep) { const nw = { ...w, id: 'w' + uid(), x1: Math.round(w.x1 + ux * a), y1: Math.round(w.y1 + uy * a), x2: Math.round(w.x1 + ux * e), y2: Math.round(w.y1 + uy * e) }; P.plan.walls.push(nw);
+          if (P.plan.original && isExisting(w)) P.plan.original.walls.push({ ...nw }); // הקטע שנשאר הוא עדיין קיר קיים — הכללים ממשיכים לחול עליו
+          for (const o of ops) if (o.pos >= a && o.pos <= e) P.plan.openings.push({ ...o, id: 'o' + uid(), wallId: nw.id, pos: o.pos - a }); }
+        close(); toast(`הוסרו החלקים הפנויים · נשארו ${keep.length} קטעי קיר עם התשתית`, 4000); return done(); }
+      if (k === 'ai') { const out = $('#altAI', b);
+        if (!(S.settings.apiKey || '').trim()) { out.innerHTML = '<div class="rule orange"><span class="dot orange"></span><div>לרעיונות מה-AI צריך מפתח AI בהגדרות.</div></div>'; return; }
+        out.innerHTML = '<div class="spinner"></div>';
+        try { const txt = await geminiText([{ text: `You are an Israeli interior architect. The designer wants to remove a wall but there are constraints. Suggest 3 short, practical design alternatives in Hebrew (numbered, 1-2 sentences each), that respect the constraints and still achieve an open feeling.
+Wall: ${WR_.name}, length ${Math.round(L)}cm, thickness ${w.thick}cm.
+Constraints:
+${c.reasons.map(r => '- ' + r.text).join('\n')}
+Rules book: ${planRuleLines().map(r => r.text).join(' | ')}` }], false);
+          out.innerHTML = `<div class="rule green" style="margin-bottom:8px"><span class="dot green"></span><div style="white-space:pre-wrap">${esc(txt.trim())}</div></div>`; }
+        catch (e) { out.innerHTML = errBox(e, 'margin-bottom:8px'); } }
+    });
+  });
+}
+// פתח חדש (דלת/חלון) מול תשתית בקיר
+function infraOpenCheck(w, pos, width) {
+  const hits = infraOnWall(w).filter(h => h.span[1] > pos - width / 2 && h.span[0] < pos + width / 2); let level = 'green'; const msg = [];
+  for (const h of hits) { const lv = infraRule(h.n.type, 'open'), t = INFRA[h.n.type] || INFRA.elec; if (lv === 'green') continue; level = worst(level, lv); msg.push(`${t.icon} ${t.name}`); }
+  if (level === 'green') return true;
+  return checkRule({ level, msg: level === 'red' ? `בדיוק כאן עובר בקיר: ${msg.join(', ')}. ספר הכללים אוסר לפתוח כאן פתח — בוחרים מקום אחר בקיר.` : `בדיוק כאן עובר בקיר: ${msg.join(', ')}. פתח כאן מחייב העתקת התשתית על ידי איש מקצוע. להמשיך?` });
+}
+
+// ---------- שרטוט דו־ממדי ----------
+function infraSVG(pl, s) {
+  if (P.infraOff) return ''; let out = '';
+  for (const n of planInfra(pl)) { const t = INFRA[n.type] || INFRA.elec, sel = P.sel?.kind === 'infra' && P.sel.id === n.id, mx = (n.x1 + n.x2) / 2, my = (n.y1 + n.y2) / 2, r = 9 / s;
+    out += `<line x1="${n.x1}" y1="${n.y1}" x2="${n.x2}" y2="${n.y2}" stroke="${sel ? '#ff3d00' : t.color}" stroke-width="${(sel ? 4 : 2.5) / s}" stroke-dasharray="${n.moved ? `${2 / s} ${5 / s}` : `${8 / s} ${4 / s}`}" stroke-linecap="round" opacity="${n.moved ? 0.55 : 1}"/>
+      <circle cx="${mx}" cy="${my}" r="${r}" fill="#fff" stroke="${t.color}" stroke-width="${1.5 / s}"/><text x="${mx}" y="${my + r * 0.38}" font-size="${r * 1.15}" text-anchor="middle">${t.icon}</text>`; }
+  if (P.tool === 'infra' && P.infraA) out += `<circle cx="${P.infraA.x}" cy="${P.infraA.y}" r="${6 / s}" fill="${(INFRA[P.infraType] || INFRA.elec).color}"/>`;
+  return out;
+}
+const infraSnap = (pt) => { const st = AID().step; let p = { x: Math.round(pt.x / st) * st, y: Math.round(pt.y / st) * st }; const h = hitWall(pt); // נצמד לציר הקיר כשנוגעים עליו
+  if (h) { const w = h.w, L = len(w) || 1; p = { x: Math.round(w.x1 + (w.x2 - w.x1) * h.pos / L), y: Math.round(w.y1 + (w.y2 - w.y1) * h.pos / L) }; } return p; };
+function hitInfra(pt) { const r = 14 / P.view.s; let best = null, bd = r;
+  for (const n of planInfra(P.plan)) { const ex = n.x2 - n.x1, ey = n.y2 - n.y1, L2 = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((pt.x - n.x1) * ex + (pt.y - n.y1) * ey) / L2)), d = Math.hypot(pt.x - (n.x1 + t * ex), pt.y - (n.y1 + t * ey)); if (d < bd) { bd = d; best = n; } } return best; }
+function infraTap(pt) { // מחזיר true אם הנגיעה טופלה
+  if (P.showOriginal) return false;
+  if (P.tool === 'infra') { const p = infraSnap(pt);
+    if (!P.infraA) { P.infraA = p; draw(); return true; }
+    if (Math.hypot(p.x - P.infraA.x, p.y - P.infraA.y) < 5) { P.infraA = null; draw(); return true; }
+    planInfra(P.plan).push({ id: 'n' + uid(), type: P.infraType || 'elec', x1: P.infraA.x, y1: P.infraA.y, x2: p.x, y2: p.y }); P.infraA = p; changed(); draw(); return true; } // ממשיכים בשרשרת מהנקודה האחרונה
+  if (P.tool === 'select' && !P.infraOff) { const n = hitInfra(pt); if (n) { P.sel = { kind: 'infra', id: n.id }; draw(); renderProps(); return true; } }
+  return false;
+}
+function infraBar(bar) { // הסרגל הצף: בחירת סוג בזמן סימון, או עריכת קו שנבחר
+  if (P.tool === 'infra' && !P.showOriginal) { P.infraType = P.infraType || 'elec';
+    bar.style.display = 'flex'; bar.innerHTML = `<div class="muted" style="width:100%;text-align:center;font-size:12px">נוגעים בנקודת התחלה ואז בנקודת סיום · נגיעה על קיר נצמדת אליו</div>
+      ${Object.entries(INFRA).map(([k, t]) => `<button class="chip ${P.infraType === k ? 'on' : ''}" data-it="${k}" style="padding:5px 9px;font-size:12px">${t.icon} ${t.name.split(' /')[0]}</button>`).join('')}
+      <button class="btn sec sm" id="inNew">⏹ קו חדש</button><button class="btn sm" id="inOk">✓ סיום</button>`;
+    bar.querySelectorAll('[data-it]').forEach(b => b.onclick = () => { P.infraType = b.dataset.it; P.infraA = null; renderFBar(); draw(); });
+    $('#inNew', bar).onclick = () => { P.infraA = null; draw(); }; $('#inOk', bar).onclick = () => { P.infraA = null; setTool('select'); renderProps(); };
+    return true; }
+  if (P.sel?.kind === 'infra') { const n = planInfra(P.plan).find(x => x.id === P.sel.id); if (!n) return false; const t = INFRA[n.type] || INFRA.elec;
+    bar.style.display = 'flex'; bar.innerHTML = `<b style="font-size:13px">${t.icon} ${t.name} · ${Math.round(Math.hypot(n.x2 - n.x1, n.y2 - n.y1))} ס"מ${n.moved ? ' · להעתקה' : ''}</b>
+      <select id="inT" style="padding:5px;width:auto">${Object.entries(INFRA).map(([k, x]) => `<option value="${k}" ${n.type === k ? 'selected' : ''}>${x.icon} ${x.name}</option>`).join('')}</select>
+      <button class="btn danger sm" id="inDel">🗑️</button><button class="btn sm" id="inX">✓</button>`;
+    $('#inT', bar).onchange = e => { n.type = e.target.value; changed(); draw(); renderFBar(); };
+    $('#inDel', bar).onclick = () => { P.plan.infra = P.plan.infra.filter(x => x !== n); P.sel = null; changed(); draw(); renderProps(); };
+    $('#inX', bar).onclick = () => { P.sel = null; draw(); renderProps(); };
+    return true; }
+  return false;
+}
+// ---------- תלת־ממד: התשתיות כצינורות צבעוניים שנראים גם דרך הקירות ----------
+function infra3D(THREE, pl) {
+  const g = new THREE.Group();
+  for (const n of planInfra(pl)) { const t = INFRA[n.type] || INFRA.elec, L = Math.hypot(n.x2 - n.x1, n.y2 - n.y1) / 100; if (L < 0.02) continue;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, L, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(t.color), depthTest: false, transparent: true, opacity: n.moved ? 0.35 : 0.9 }));
+    m.rotation.z = Math.PI / 2; const h = new THREE.Group(); h.add(m); h.position.set((n.x1 + n.x2) / 200, t.y, (n.y1 + n.y2) / 200); h.rotation.y = -Math.atan2(n.y2 - n.y1, n.x2 - n.x1); m.renderOrder = 5; g.add(h); }
+  return g;
+}
+
+// ---------- 🤖 זיהוי סימונים מהתוכנית שהועלתה: סוגי קירות + תשתיות ----------
+async function aiPlanMarks() {
+  const bg = P.plan.bg; if (!bg) return toast('קודם מעלים תוכנית (סרטוט רקע)');
+  if (!(S.settings.apiKey || '').trim()) return toast('לזיהוי הסימונים צריך מפתח AI בהגדרות. אפשר לסמן ידנית בכלי "⚡ תשתיות".', 4500);
+  if (!P.plan.walls.length) return toast('קודם צריך קירות בתוכנית');
+  const src = await getImg(bg.img); if (!src) return toast('תמונת התוכנית לא נמצאה');
+  const toImg = (x, y) => [Math.round((x - (bg.x || 0)) / bg.scale / bg.w * 1000), Math.round((y - (bg.y || 0)) / bg.scale / bg.h * 1000)];
+  const fromImg = (x, y) => ({ x: Math.round((bg.x || 0) + x / 1000 * bg.w * bg.scale), y: Math.round((bg.y || 0) + y / 1000 * bg.h * bg.scale) });
+  const walls = P.plan.walls.map((w, i) => ({ id: i, a: toImg(w.x1, w.y1), b: toImg(w.x2, w.y2), thick: w.thick }));
+  const prompt = `This is an Israeli architectural floor plan. Coordinates are normalized 0-1000 (x from left, y from top of the image).
+I already detected these walls (id, endpoints a/b): ${JSON.stringify(walls)}
+Using ONLY what is actually drawn or written on the plan (hatching, legend, text labels such as ממ"ד, עמוד, קיר נושא/קונסטרוקטיבי, symbols):
+1. Classify each wall: "exterior" | "interior" | "bearing" (structural / concrete / column line) | "mamad" (safe room walls) | "unknown" when the plan does not tell.
+2. List infrastructure lines that are marked on the plan: electricity ("elec": panel, conduits, lines), water ("water"), sewage/drain/stack ("drain": קולטן, ביוב, ניקוז), gas ("gas"), AC ducts ("ac"). Each as a straight segment in the same coordinates.
+Never invent anything that is not marked. Return ONLY JSON: {"walls":[{"id":0,"type":"..."}],"infra":[{"type":"elec","x1":0,"y1":0,"x2":0,"y2":0,"label":"what you saw"}],"notes":"one Hebrew sentence about what was readable"}`;
+  toast('🤖 קורא את הסימונים בתוכנית…', 6000);
+  try { const h = src.split(','), txt = await geminiText([{ text: prompt }, { inline_data: { mime_type: h[0].match(/data:(.*?);/)?.[1] || 'image/jpeg', data: h[1] } }], true, null, { timeout: 150000 });
+    const j = JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]); let nw = 0, ni = 0;
+    for (const r of j.walls || []) { const w = P.plan.walls[r.id]; if (w && WALL_TYPES[r.type] && r.type !== w.type && r.type !== 'unknown') { w.type = r.type; nw++; const o = P.plan.original?.walls.find(x => x.id === w.id); if (o) o.type = r.type; } }
+    for (const r of j.infra || []) { if (!INFRA[r.type]) continue; const a = fromImg(r.x1, r.y1), b = fromImg(r.x2, r.y2); planInfra(P.plan).push({ id: 'n' + uid(), type: r.type, x1: a.x, y1: a.y, x2: b.x, y2: b.y, ai: true }); ni++; }
+    changed(); draw();
+    modal('🤖 זיהוי סימונים', `<div class="rule green"><span class="dot green"></span><div>עודכן סוג של ${nw} קירות · סומנו ${ni} קווי תשתית</div></div>
+      ${j.notes ? `<div class="muted" style="margin-top:8px">${esc(j.notes)}</div>` : ''}
+      <div class="rule orange" style="margin-top:8px"><span class="dot orange"></span><div><b>חובה לעבור ולאמת מול התוכנית.</b> ה-AI יכול לטעות או לפספס. לוחצים על קיר או על קו כדי לתקן, ומה שחסר מסמנים בכלי "⚡ תשתיות".</div></div>`);
+  } catch (e) { modal('🤖 זיהוי סימונים', errBox(e, '')); }
+}
+
+// ---------- 💡 חלופות תכנון: כותבים מה רוצים — המערכת מציעה, בודקת מול הכללים, ואפשר להחיל ----------
+function planFacts() {
+  return P.plan.walls.map((w, i) => { const c = wallRemoveCheck(w), o = openingRule(w, 'door'); return { id: i, type: WR(w).name, len: Math.round(len(w)), a: [Math.round(w.x1), Math.round(w.y1)], b: [Math.round(w.x2), Math.round(w.y2)],
+    remove: c.level === 'red' ? 'forbidden' : c.level === 'orange' ? 'needs_professional' : 'allowed', open: !o ? 'allowed' : o.level === 'red' ? 'forbidden' : 'needs_professional', infra: c.hits.map(h => h.n.type) }; });
+}
+function altDialog() {
+  if (P.showOriginal) return toast('במצב "לפני" אי אפשר לערוך');
+  if (!P.plan.walls.length) return toast('קודם צריך תוכנית');
+  modal('💡 חלופות תכנון', `<div class="muted">כותבים מה רוצים להשיג. המערכת מציעה חלופות, בודקת כל אחת מול ספר הכללים והתשתיות — ובוחרים אם להחיל.</div>
+    <label>מה רוצים?</label><textarea id="alG" rows="3" placeholder="למשל: לפתוח את המטבח לסלון ולהגדיל את חדר הרחצה"></textarea>
+    <button class="btn full" id="alGo" style="margin-top:8px">💡 הצע חלופות</button><div id="alOut"></div>`, (b, close) => {
+    $('#alGo', b).onclick = async () => { const goal = $('#alG', b).value.trim(), out = $('#alOut', b); if (!goal) return toast('כותבים מה רוצים להשיג');
+      if (!(S.settings.apiKey || '').trim()) { out.innerHTML = '<div class="rule orange" style="margin-top:8px"><span class="dot orange"></span><div>להצעת חלופות אוטומטית צריך מפתח AI בהגדרות. בלי מפתח: לוחצים על קיר ← 🗑️ — והמערכת תציג את החלופות לאותו קיר.</div></div>'; return; }
+      out.innerHTML = '<div class="spinner"></div>'; const facts = planFacts();
+      try { const txt = await geminiText([{ text: `You are an Israeli interior architect working on an existing apartment plan (units: cm).
+Walls (id, type, length, endpoints, whether removal/opening is allowed by the rules book, infrastructure inside): ${JSON.stringify(facts)}
+Furniture: ${JSON.stringify((P.plan.furniture || []).map(f => ({ type: FURN[f.type]?.name, x: Math.round(f.x), y: Math.round(f.y) })))}
+Designer's goal: "${goal}"
+Propose up to 3 different alternatives. Prefer actions that are "allowed"; never remove a wall whose removal is "forbidden" (suggest an opening or another solution instead).
+Return ONLY JSON: {"alts":[{"title":"short Hebrew title","desc":"2 Hebrew sentences: what changes and why it is good","remove":[wall ids to remove completely],"open":[{"wall":id,"width":cm}]}]}` }], true, null, { timeout: 90000 });
+        const j = JSON.parse((txt.match(/\{[\s\S]*\}/) || ['{}'])[0]), alts = (j.alts || []).slice(0, 3); if (!alts.length) throw new Error('לא התקבלו חלופות');
+        const judge = (a) => { const rows = []; let worstL = 'green';
+          for (const id of a.remove || []) { const w = P.plan.walls[id]; if (!w) continue; const c = wallRemoveCheck(w); worstL = worst(worstL, c.level); rows.push({ level: c.level, text: `הסרת ${WR(w).name} (${Math.round(len(w))} ס"מ)` + (c.reasons.length ? ' — ' + c.reasons.map(r => r.text).join(' ') : ' — מותר') }); }
+          for (const o of a.open || []) { const w = P.plan.walls[o.wall]; if (!w) continue; const r = openingRule(w, 'door'), lv = r ? r.level : 'green'; worstL = worst(worstL, lv); rows.push({ level: lv, text: `פתח ${Math.round(o.width || 100)} ס"מ ב${WR(w).name}` + (r ? ' — ' + r.msg : ' — מותר') }); }
+          return { rows, level: worstL }; };
+        out.innerHTML = alts.map((a, i) => { const jd = judge(a); return `<div class="card" style="margin-top:10px;border:1px solid var(--line)"><b>${i + 1}. ${esc(a.title || 'חלופה')}</b><div class="muted" style="margin:4px 0">${esc(a.desc || '')}</div>
+          ${jd.rows.map(r => `<div class="rule ${r.level}" style="padding:6px 10px"><span class="dot ${r.level}"></span><div style="font-size:13px">${esc(r.text)}</div></div>`).join('') || '<div class="muted">בלי שינוי קירות</div>'}
+          <button class="btn ${jd.level === 'red' ? 'sec' : ''} full" data-ap="${i}" style="margin-top:6px">${jd.level === 'red' ? 'להחיל רק את מה שמותר' : jd.level === 'orange' ? 'להחיל (באחריות איש מקצוע)' : 'להחיל את החלופה'}</button></div>`; }).join('') + '<div class="muted" style="margin-top:8px;font-size:12px">אפשר לבטל ב-↶. ואפשר תמיד ליצור חלופה משלך — לשרטט ולשנות ידנית.</div>';
+        out.querySelectorAll('[data-ap]').forEach(bt => bt.onclick = () => { const a = alts[+bt.dataset.ap]; let done = 0, skipped = 0;
+          const rm = (a.remove || []).map(id => P.plan.walls[id]).filter(Boolean), op = (a.open || []).map(o => ({ w: P.plan.walls[o.wall], width: o.width })).filter(o => o.w);
+          for (const o of op) { const r = openingRule(o.w, 'door'); if (r && r.level === 'red') { skipped++; continue; } const hits = infraOnWall(o.w), fr = freeSpans(o.w, hits).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0]; if (!fr || fr[1] - fr[0] < 70) { skipped++; continue; }
+            const width = Math.min(o.width || 100, fr[1] - fr[0] - 20); P.plan.openings.push({ id: 'o' + uid(), wallId: o.w.id, kind: 'door', pos: (fr[0] + fr[1]) / 2, width, height: OPENING_DEF.door.height, sill: 0, style: 'open' }); done++; }
+          for (const w of rm) { const c = wallRemoveCheck(w); if (c.level === 'red') { skipped++; continue; } c.hits.forEach(h => h.n.moved = true); doRemoveWall(w); done++; }
+          changed(); draw(); renderProps(); close(); toast(`הוחלו ${done} שינויים${skipped ? ` · ${skipped} דולגו כי ספר הכללים אוסר` : ''} · ↶ מבטל`, 5000); });
+      } catch (e) { out.innerHTML = errBox(e, 'margin-top:8px'); }
+    };
+  });
+}
+
+window.__plan.infra = { removeWallFlow, wallRemoveCheck, infraTap };
 window.Plan = { open, printSVG, buildDXF, WALL_TYPES };
 })();
