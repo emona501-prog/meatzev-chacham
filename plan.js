@@ -90,7 +90,7 @@ function PR() {
   const base = window.PLAN_RULES, c = (typeof S !== 'undefined' && S.custom && S.custom.plan) || {};
   const walls = {}; for (const k of Object.keys(base.walls)) walls[k] = { ...base.walls[k], ...((c.walls || {})[k] || {}) };
   return { walls, furn: { ...base.furn, ...(c.furn || {}) }, open: { ...base.open, ...(c.open || {}) }, thick: c.thick || base.thick, ticks: { ...(base.ticks || {}), ...(c.ticks || {}) },
-    infra: Object.fromEntries(Object.keys(base.infra || {}).map(k => [k, { ...base.infra[k], ...((c.infra || {})[k] || {}) }])) };
+    infra: Object.fromEntries(Object.keys(base.infra || {}).map(k => [k, { ...base.infra[k], ...((c.infra || {})[k] || {}) }])), plumb: { ...(base.plumb || {}), ...(c.plumb || {}) } };
 }
 const WR = (w) => PR().walls[w.type || 'unknown'] || PR().walls.unknown;
 // כללי מרווח לריהוט — המספרים מספר הכללים
@@ -267,7 +267,7 @@ function planSVG(pl, opts = {}) {
     let ang = Math.atan2(m.uy, m.ux) * 180 / Math.PI; if (ang > 90 || ang < -90) ang += 180;
     parts.push(`<text x="${tx}" y="${ty}" font-size="${12 / s}" text-anchor="middle" dominant-baseline="middle" transform="rotate(${ang} ${tx} ${ty})" fill="#5a524b" stroke="#fff" stroke-width="${3 / s}" paint-order="stroke">${fmt(L)}</text>`);
   }
-  parts.push(infraSVG(pl, s));
+  parts.push(infraSVG(pl, s)); parts.push(roomsSVG(pl, s));
   return parts.join('');
 }
 const DEFS = `<defs><pattern id="hatchMamad" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)"><rect width="8" height="8" fill="#5c5c5c"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d0d0d0" stroke-width="2"/></pattern>
@@ -391,7 +391,7 @@ function open(app, p) {
         <span class="chip" data-t="wall">🧱 קיר</span><span class="chip" data-t="door">🚪 דלת</span><span class="chip" data-t="window">🪟 חלון</span><span class="chip" data-t="furn">🛋️ ריהוט</span>
       </div>
       <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center">
-        <span class="chip" data-t="magic">🪄 יישור קסם</span><span class="chip" data-t="infra" id="tInfra">⚡ תשתיות</span><span class="chip" id="tAlt">💡 חלופות</span>${P.plan.bg ? '<span class="chip" id="tMarks">🤖 זיהוי סימונים</span>' : ''}
+        <span class="chip" data-t="magic">🪄 יישור קסם</span><span class="chip" data-t="room" id="tRoom">🏷️ חדרים</span><span class="chip" data-t="infra" id="tInfra">⚡ תשתיות</span><span class="chip" id="tAlt">💡 חלופות</span>${P.plan.bg ? '<span class="chip" id="tMarks">🤖 זיהוי סימונים</span>' : ''}
         <span class="chip ${AID().rulers ? 'on' : ''}" id="aRul">📏 סרגלים</span><span class="chip ${AID().loupe ? 'on' : ''}" id="aLoupe">🔍 מגדלת</span><span class="chip ${AID().pro ? 'on' : ''}" id="aPro">📐 סגנון מקצועי</span>
         <select id="aScale" style="padding:5px 8px;width:auto"><option value="0">קנה מידה: חופשי</option>${[20, 50, 100].map(v => `<option value="${v}" ${AID().scale === v ? 'selected' : ''}>1:${v}</option>`).join('')}</select>
         <select id="aStep" style="padding:5px 8px;width:auto">${[2, 5].map(v => `<option value="${v}" ${AID().step === v ? 'selected' : ''}>דיוק ${v} ס"מ${AID().scale && scaleTick() === v ? ' (פס אחד)' : ''}</option>`).join('')}</select></div>
@@ -465,7 +465,7 @@ function open(app, p) {
 function rerender() { open($('#app'), P.p); }
 window.__plan = { P, clearances: (f) => clearances(f, cur()), cvWalls: (im) => cvWalls(im), props: () => renderProps(), magic: () => { const n = straighten(P.plan.walls.filter(w => changeRule(w)?.level !== 'red')); changed(); draw(); return [n, straighten.stats]; } }; // לבדיקות
 // ---- היסטוריה: ביטול / חזרה ללא הגבלה (לכל משך העבודה על התוכנית) ----
-const HKEYS = ['walls', 'openings', 'furniture', 'bg', 'original', 'mat', 'height', 'infra'];
+const HKEYS = ['walls', 'openings', 'furniture', 'bg', 'original', 'mat', 'height', 'infra', 'rooms'];
 function histSnap() { const o = {}; for (const k of HKEYS) o[k] = P.plan[k] === undefined ? undefined : JSON.parse(JSON.stringify(P.plan[k])); return JSON.stringify(o); }
 function changed() {
   P.p.updated = Date.now(); save();
@@ -505,7 +505,7 @@ function setTool(t) {
   if (P.showOriginal && ['wall', 'door', 'window', 'furn'].includes(t)) { toast('במצב "לפני" אי אפשר לערוך. עוברים ל"אחרי".'); t = 'select'; }
   P.tool = t; P.chain = null; P.cursor = null; document.body.classList.remove('toolsOpen'); document.querySelectorAll('#fsbar [data-ft]').forEach(c => c.classList.toggle('on', c.dataset.ft === t));
   if (t === 'furn' && !P.furnType) setTimeout(furnPicker, 50);
-  document.querySelectorAll('#tools .chip, [data-t="magic"], [data-t="infra"]').forEach(c => c.classList.toggle('on', c.dataset.t === t));
+  document.querySelectorAll('#tools .chip, [data-t="magic"], [data-t="infra"], [data-t="room"]').forEach(c => c.classList.toggle('on', c.dataset.t === t));
   $('#wtSel').value = P.wallType;
   $('#chainBar').style.display = 'none'; renderFBar();
   const hints = {
@@ -524,6 +524,7 @@ function setTool(t) {
 function bindTools() {
   document.querySelectorAll('[data-t="magic"]').forEach(c => c.onclick = () => setTool('magic'));
   if ($('#tInfra')) $('#tInfra').onclick = () => { P.infraOff = false; P.infraA = null; setTool('infra'); renderProps(); };
+  if ($('#tRoom')) $('#tRoom').onclick = () => { setTool('room'); renderProps(); };
   if ($('#tAlt')) $('#tAlt').onclick = altDialog; if ($('#tMarks')) $('#tMarks').onclick = aiPlanMarks;
   $('#aRul').onclick = () => { S.settings.planRulers = !AID().rulers; save(); $('#aRul').classList.toggle('on', AID().rulers); draw(); };
   $('#aLoupe').onclick = () => { S.settings.planLoupe = !AID().loupe; save(); $('#aLoupe').classList.toggle('on', AID().loupe); toast(AID().loupe ? 'מגדלת פעילה — מופיעה בזמן שרטוט וגרירה' : 'מגדלת כבויה'); };
@@ -857,6 +858,7 @@ function furnPicker() {
 }
 function onTap(pt) {
   if (P.tool === 'infra') { infraTap(pt); return; }
+  if (P.tool === 'room') { roomTap(pt); return; }
   if (P.tool === 'furn' && P.furnType) {
     const d = FURN[P.furnType];
     const f = { id: 'f' + uid(), type: P.furnType, x: Math.round(pt.x / 5) * 5, y: Math.round(pt.y / 5) * 5, rot: 0, w: d.w, d: d.d };
@@ -876,12 +878,12 @@ function onTap(pt) {
   }
   if (infraTap(pt)) return;
   const o = hitOpening(pt); if (o) { P.sel = { kind: 'opening', id: o.id }; draw(); renderProps(); return; }
-  const h = hitWall(pt); P.sel = h ? { kind: 'wall', id: h.w.id } : null; draw(); renderProps();
+  const h = hitWall(pt); if (!h && roomTap(pt)) return; P.sel = h ? { kind: 'wall', id: h.w.id } : null; draw(); renderProps();
 }
 
 // ---------------- פאנל מאפיינים ----------------
 function renderFBar() {
-  const bar = $('#fbar'); if (!bar) return; if (infraBar(bar)) return; const f = selFurn(), wsel = selWall();
+  const bar = $('#fbar'); if (!bar) return; if (infraBar(bar) || roomBar(bar)) return; const f = selFurn(), wsel = selWall();
   if (P.tool === 'magic' && !P.showOriginal) {
     bar.style.display = 'flex';
     bar.innerHTML = `<div class="muted" style="width:100%;text-align:center;font-size:12px">מקיפים באצבע את האזור העקום ✍️</div><button class="btn sm" id="mgAll">🪄 יישור כל התוכנית</button><button class="btn sec sm" id="mgX">✓ סיום</button>`;
@@ -2118,10 +2120,10 @@ function planFacts() {
   return P.plan.walls.map((w, i) => { const c = wallRemoveCheck(w), o = openingRule(w, 'door'); return { id: i, type: WR(w).name, len: Math.round(len(w)), a: [Math.round(w.x1), Math.round(w.y1)], b: [Math.round(w.x2), Math.round(w.y2)],
     remove: c.level === 'red' ? 'forbidden' : c.level === 'orange' ? 'needs_professional' : 'allowed', open: !o ? 'allowed' : o.level === 'red' ? 'forbidden' : 'needs_professional', infra: c.hits.map(h => h.n.type) }; });
 }
-function altDialog() {
+function altAIDialog() {
   if (P.showOriginal) return toast('במצב "לפני" אי אפשר לערוך');
   if (!P.plan.walls.length) return toast('קודם צריך תוכנית');
-  modal('💡 חלופות תכנון', `<div class="muted">כותבים מה רוצים להשיג. המערכת מציעה חלופות, בודקת כל אחת מול ספר הכללים והתשתיות — ובוחרים אם להחיל.</div>
+  modal('✍️ חלופות בטקסט חופשי (AI)', `<div class="muted">כותבים מה רוצים להשיג. המערכת מציעה חלופות, בודקת כל אחת מול ספר הכללים והתשתיות — ובוחרים אם להחיל.</div>
     <label>מה רוצים?</label><textarea id="alG" rows="3" placeholder="למשל: לפתוח את המטבח לסלון ולהגדיל את חדר הרחצה"></textarea>
     <button class="btn full" id="alGo" style="margin-top:8px">💡 הצע חלופות</button><div id="alOut"></div>`, (b, close) => {
     $('#alGo', b).onclick = async () => { const goal = $('#alG', b).value.trim(), out = $('#alOut', b); if (!goal) return toast('כותבים מה רוצים להשיג');
@@ -2152,6 +2154,234 @@ Return ONLY JSON: {"alts":[{"title":"short Hebrew title","desc":"2 Hebrew senten
   });
 }
 
+// =====================================================================
+// 🏷️ חדרים בתוכנית + 💡 חלופות לפי מטרה — בלי AI: הכול מחושב מהקירות, מהתשתיות ומספר הכללים
+// =====================================================================
+const planRooms = (pl) => (pl.rooms = pl.rooms || []);
+const roomCat = (id) => ROOM_CATS.find(c => c.id === id) || ROOM_CATS[ROOM_CATS.length - 1];
+let _rg = null;
+function roomGrid(pl) { // רשת תאים: איפה יש קיר. נשמרת בזיכרון כל עוד הקירות לא השתנו
+  const key = pl.walls.map(w => [w.x1, w.y1, w.x2, w.y2, w.thick].join(',')).join(';'); if (_rg && _rg.key === key) return _rg;
+  const xs = pl.walls.flatMap(w => [w.x1, w.x2]), ys = pl.walls.flatMap(w => [w.y1, w.y2]); if (!xs.length) return _rg = { key, W: 0, H: 0 };
+  const minx = Math.min(...xs), miny = Math.min(...ys), SZ = Math.max(Math.max(...xs) - minx, Math.max(...ys) - miny, 100), cs = Math.max(5, Math.ceil(SZ / 300)), padc = 4;
+  const ox = minx - padc * cs, oy = miny - padc * cs, W = Math.ceil((Math.max(...xs) - minx) / cs) + padc * 2 + 1, H = Math.ceil((Math.max(...ys) - miny) / cs) + padc * 2 + 1, blk = new Uint8Array(W * H);
+  for (const w of pl.walls) { const L = len(w) || 1, ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, hw = Math.max((w.thick || 10) / 2, cs * 0.75);
+    for (let t = -hw; t <= L + hw; t += cs / 2) for (let n = -hw; n <= hw; n += cs / 2) { const cx = Math.floor((w.x1 + ux * t - uy * n - ox) / cs), cy = Math.floor((w.y1 + uy * t + ux * n - oy) / cs); if (cx >= 0 && cy >= 0 && cx < W && cy < H) blk[cy * W + cx] = 1; } }
+  return _rg = { key, cs, ox, oy, W, H, blk, reg: new Map() };
+}
+function roomRegion(pl, pt) { // כל השטח הפתוח שמחובר לנקודה, עד הקירות
+  const G = roomGrid(pl); if (!G.W) return null; const k0 = Math.round(pt.x) + ',' + Math.round(pt.y); if (G.reg.has(k0)) return G.reg.get(k0);
+  const { cs, ox, oy, W, H, blk } = G; let sx = Math.floor((pt.x - ox) / cs), sy = Math.floor((pt.y - oy) / cs);
+  if (sx < 0 || sy < 0 || sx >= W || sy >= H) return null;
+  if (blk[sy * W + sx]) { let f = null; for (let r = 1; r < 6 && !f; r++) for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r]]) { const x = sx + dx, y = sy + dy; if (x >= 0 && y >= 0 && x < W && y < H && !blk[y * W + x]) { f = [x, y]; break; } } if (!f) return null; [sx, sy] = f; }
+  const mask = new Uint8Array(W * H), st = [sy * W + sx]; mask[st[0]] = 1; let n = 0, open = false, x0 = W, x1 = 0, y0 = H, y1 = 0;
+  while (st.length) { const i = st.pop(), x = i % W, y = (i - x) / W; n++; if (x === 0 || y === 0 || x === W - 1 || y === H - 1) open = true; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    for (const j of [i - 1, i + 1, i - W, i + W]) { if (j < 0 || j >= W * H || mask[j] || blk[j]) continue; const jx = j % W; if (Math.abs(jx - x) > 1) continue; mask[j] = 1; st.push(j); } }
+  let edge = 0; for (let i = 0; i < W * H; i++) if (mask[i] && (blk[i - 1] || blk[i + 1] || blk[i - W] || blk[i + W])) edge++; // תאי השפה נחתכים בערך בחצי על ידי הקיר — מתקנים את השטח
+  const R = { mask, n, open, area: (n + edge * 0.5) * cs * cs / 1e4, G, bbox: { x0: ox + x0 * cs, y0: oy + y0 * cs, x1: ox + (x1 + 1) * cs, y1: oy + (y1 + 1) * cs } }; G.reg.set(k0, R); return R;
+}
+const inRegion = (R, x, y) => { const G = R.G, cx = Math.floor((x - G.ox) / G.cs), cy = Math.floor((y - G.oy) / G.cs); return cx >= 0 && cy >= 0 && cx < G.W && cy < G.H && !!R.mask[cy * G.W + cx]; };
+// לכל קיר: באיזה צד שלו נמצא החדר, ובאיזה קטע. side: +1 / -1 (לפי הנורמל), span בס"מ
+function regionWalls(pl, R) {
+  const out = [], cs = R.G.cs;
+  for (const w of pl.walls) { const L = len(w); if (L < cs) continue; const ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, off = (w.thick || 10) / 2 + cs * 1.6;
+    for (const sd of [1, -1]) { let a = null, b = null, cnt = 0, tot = 0; for (let t = cs; t <= L - cs / 2; t += cs) { tot++; if (inRegion(R, w.x1 + ux * t - uy * off * sd, w.y1 + uy * t + ux * off * sd)) { cnt++; if (a == null) a = t; b = t; } }
+      if (cnt >= 2 && cnt * cs >= Math.min(40, L * 0.5)) out.push({ w, side: sd, a: Math.max(0, a - cs), b: Math.min(L, b + cs), cover: cnt / (tot || 1) }); } }
+  return out;
+}
+const roomReg = (r) => roomRegion(P.plan, r);
+const roomTitle = (r) => `${roomCat(r.type).icon} ${r.name || roomCat(r.type).name}`;
+function roomsSVG(pl, s) {
+  let out = ''; for (const r of planRooms(pl)) { const R = roomRegion(pl, r), fs = Math.max(11 / s, 14);
+    out += `<g style="pointer-events:none"><text x="${r.x}" y="${r.y}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#7a5a44">${esc(r.name || roomCat(r.type).name)}</text>
+      <text x="${r.x}" y="${r.y + fs * 1.15}" font-size="${fs * 0.8}" text-anchor="middle" fill="#9a8a7c">${R ? (R.open ? 'לא סגור' : R.area.toFixed(1) + ' מ"ר') : ''}</text></g>`; }
+  return out;
+}
+function hitRoom(pt) { const r = 26 / P.view.s; return planRooms(P.plan).find(x => Math.hypot(pt.x - x.x, pt.y - x.y) < Math.max(r, 20)); }
+function roomLabelDialog(pt, r) {
+  const R = roomRegion(P.plan, r || pt);
+  modal(r ? '🏷️ עריכת חדר' : '🏷️ איזה חדר זה?', `${R && R.open ? '<div class="rule orange"><span class="dot orange"></span><div>השטח הזה לא סגור בקירות מכל הצדדים — אפשר לסמן, אבל חלק מהבדיקות לא יעבדו עד שסוגרים את הקירות (🪄 יישור קסם יכול לעזור).</div></div>' : R ? `<div class="muted">שטח: ${R.area.toFixed(1)} מ"ר</div>` : ''}
+    <div class="chips" id="rcT" style="margin-top:8px">${ROOM_CATS.map(c => `<span class="chip ${r?.type === c.id ? 'on' : ''}" data-c="${c.id}">${c.icon} ${c.name}</span>`).join('')}</div>
+    <label>שם (לא חובה)</label><input id="rcN" value="${esc(r?.name || '')}" placeholder="למשל: חדר שינה הורים">
+    <button class="btn full" id="ok" style="margin-top:10px">שמירה</button>${r ? '<button class="btn danger full" id="del" style="margin-top:8px">מחיקת הסימון</button>' : ''}`, (b, close) => {
+    let type = r?.type || '';
+    b.querySelectorAll('[data-c]').forEach(c => c.onclick = () => { type = c.dataset.c; b.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === c)); });
+    $('#ok', b).onclick = () => { if (!type) return toast('בוחרים סוג חדר'); const name = $('#rcN', b).value.trim();
+      if (r) Object.assign(r, { type, name }); else planRooms(P.plan).push({ id: 'r' + uid(), type, name, x: Math.round(pt.x), y: Math.round(pt.y) }); changed(); draw(); close(); };
+    if (r) $('#del', b).onclick = () => { P.plan.rooms = P.plan.rooms.filter(x => x !== r); changed(); draw(); close(); };
+  });
+}
+// ➕ חדר לפי מידות: מקלידים אורך / רוחב / גובה — ומקבלים חדר מוכן לעיצוב מאפס
+function roomByDimsDialog() {
+  if (P.showOriginal) return toast('במצב "לפני" אי אפשר לערוך');
+  modal('➕ חדר לפי מידות', `<div class="muted">מקלידים את מידות החדר (מידות פנים, בס"מ) — נוצרים ארבעה קירות וסימון חדר. אחר כך מוסיפים דלת, חלון ורהיטים.</div>
+    <div class="chips" id="rdT" style="margin-top:8px">${ROOM_CATS.map((c, i) => `<span class="chip ${i === 0 ? 'on' : ''}" data-c="${c.id}">${c.icon} ${c.name}</span>`).join('')}</div>
+    <div class="grid2"><div><label>אורך (ס"מ)</label><input id="rdL" type="number" inputmode="numeric" placeholder="450"></div><div><label>רוחב (ס"מ)</label><input id="rdW" type="number" inputmode="numeric" placeholder="350"></div>
+      <div><label>גובה תקרה (ס"מ)</label><input id="rdH" type="number" inputmode="numeric" value="${P.plan.height || 270}"></div>
+      <div><label>עובי קירות</label><select id="rdK">${thickStd().map(t => `<option ${t === 10 ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+    <label>שם (לא חובה)</label><input id="rdN" placeholder="למשל: הסלון של משפחת כהן">
+    <button class="btn full" id="ok" style="margin-top:12px">יצירת החדר</button>`, (b, close) => {
+    let type = ROOM_CATS[0].id; b.querySelectorAll('[data-c]').forEach(c => c.onclick = () => { type = c.dataset.c; b.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === c)); });
+    $('#ok', b).onclick = () => { const L = +$('#rdL', b).value, Wd = +$('#rdW', b).value, Hh = +$('#rdH', b).value || 270, T = +$('#rdK', b).value || 10;
+      if (!(L >= 80 && Wd >= 80)) return toast('מקלידים אורך ורוחב (לפחות 80 ס"מ)');
+      const xs = P.plan.walls.flatMap(w => [w.x1, w.x2]), ys = P.plan.walls.flatMap(w => [w.y1, w.y2]), x0 = xs.length ? Math.max(...xs) + 150 : 0, y0 = ys.length ? Math.min(...ys) : 0;
+      const a = x0 - T / 2, c2 = y0 - T / 2, e = x0 + L + T / 2, f = y0 + Wd + T / 2, type0 = $('#wtype')?.value || 'interior'; // הקירות יושבים על ציר — המידה שהוקלדה היא המידה הפנימית
+      for (const [x1, y1, x2, y2] of [[a, c2, e, c2], [e, c2, e, f], [e, f, a, f], [a, f, a, c2]]) P.plan.walls.push({ id: 'w' + uid(), x1, y1, x2, y2, thick: T, type: type0 });
+      if (!xs.length || !P.plan.height) P.plan.height = Hh; else if (Hh !== P.plan.height) toast(`גובה התקרה של כל התוכנית נשאר ${P.plan.height} ס"מ (אפשר לשנות בפרטי התוכנית)`, 4000);
+      planRooms(P.plan).push({ id: 'r' + uid(), type, name: $('#rdN', b).value.trim(), x: Math.round(x0 + L / 2), y: Math.round(y0 + Wd / 2) });
+      changed(); P.fitted = null; close(); setTool('select'); rerender();
+      modal('✓ החדר נוצר', `<div class="rule green"><span class="dot green"></span><div>${L}×${Wd} ס"מ · ${(L * Wd / 1e4).toFixed(1)} מ"ר · גובה ${P.plan.height} ס"מ</div></div>
+        <div class="muted" style="margin-top:8px">עכשיו: 🚪 דלת ו-🪟 חלון (נוגעים על הקיר), ואז רהיטים. לכל רהיט אפשר להקליד מידות מדויקות אחרי שמניחים אותו.</div>
+        <div class="grid2" style="margin-top:10px"><button class="btn" id="a1">🛋️ להוסיף ריהוט</button><button class="btn sec" id="a2">🏠 תלת־ממד</button></div>
+        <button class="btn sec full" id="a3" style="margin-top:8px">💡 איפה כדאי לשים…? (הצעות לפי הכללים)</button>`, (b2, c3) => { $('#a1', b2).onclick = () => { c3(); furnPicker(); }; $('#a2', b2).onclick = () => { c3(); open3D(P.plan); }; $('#a3', b2).onclick = () => { c3(); altDialog(); }; });
+    };
+  });
+}
+function roomBar(bar) {
+  if (P.tool !== 'room' || P.showOriginal) return false;
+  bar.style.display = 'flex'; bar.innerHTML = `<div class="muted" style="width:100%;text-align:center;font-size:12px">נוגעים בתוך חדר כדי לסמן איזה חדר זה · נגיעה על שם קיים — עריכה</div>
+    <button class="btn sec sm" id="rmNew">➕ חדר לפי מידות</button><button class="btn sm" id="rmOk">✓ סיום</button>`;
+  $('#rmNew', bar).onclick = roomByDimsDialog; $('#rmOk', bar).onclick = () => { setTool('select'); renderProps(); };
+  return true;
+}
+function roomTap(pt) { if (P.showOriginal) return false; const r = hitRoom(pt);
+  if (P.tool === 'room') { roomLabelDialog(pt, r); return true; }
+  if (P.tool === 'select' && r && !hitFurn(pt) && !hitWall(pt)) { roomLabelDialog(pt, r); return true; } return false; }
+
+// ---------- מנוע הצבה: איפה רהיט נכנס בחדר לפי המרווחים בספר הכללים ----------
+const WALL_FURN = new Set(['bed2', 'bed1', 'wardrobe', 'sofa3', 'tvunit', 'counter', 'fridge', 'sinkR', 'sinkRect', 'shower', 'bath', 'toilet']);
+const fAABB = (f) => { const sw = Math.round((f.rot || 0) / 90) % 2 !== 0, w = sw ? f.d : f.w, d = sw ? f.w : f.d; return [f.x - w / 2, f.y - d / 2, f.x + w / 2, f.y + d / 2]; };
+function findSpots(R, type, o = {}) {
+  const pl = P.plan, d = FURN[type], rule = FURN_RULES[type] || {}, k = o.relax || 1, need = { all: (rule.all || 0) * k, front: (rule.front || (WALL_FURN.has(type) ? 55 : 0)) * k, side: (rule.side || 0) * k };
+  const others = (pl.furniture || []).filter(g => g.type !== 'catItem').map(fAABB), doors = pl.openings.filter(op => op.kind === 'door').map(op => { const w = pl.walls.find(x => x.id === op.wallId); if (!w) return null; const L = len(w) || 1; return { x: w.x1 + (w.x2 - w.x1) * op.pos / L, y: w.y1 + (w.y2 - w.y1) * op.pos / L, r: op.width / 2 + 75 }; }).filter(Boolean);
+  const step = Math.max(10, R.G.cs), res = [], bb = R.bbox;
+  for (const rot of [0, 90, 180, 270]) { const sw = rot % 180 !== 0, fw = sw ? d.d : d.w, fd = sw ? d.w : d.d;
+    for (let x = bb.x0 + fw / 2; x <= bb.x1 - fw / 2; x += step) for (let y = bb.y0 + fd / 2; y <= bb.y1 - fd / 2; y += step) {
+      let ok = true; for (const [px, py] of [[0, 0], [-.48, -.48], [.48, -.48], [.48, .48], [-.48, .48], [0, -.48], [0, .48], [-.48, 0], [.48, 0]]) if (!inRegion(R, x + px * fw, y + py * fd)) { ok = false; break; } if (!ok) continue;
+      const A = [x - fw / 2, y - fd / 2, x + fw / 2, y + fd / 2]; if (others.some(B => A[0] < B[2] + 5 && A[2] > B[0] - 5 && A[1] < B[3] + 5 && A[3] > B[1] - 5)) continue;
+      if (doors.some(dr => Math.hypot(dr.x - x, dr.y - y) < dr.r + Math.min(fw, fd) / 2)) continue;
+      const f = { type, x, y, w: d.w, d: d.d, rot }, cl = clearances(f, pl);
+      if (WALL_FURN.has(type)) { if (cl.back > 8) continue; if (cl.front < need.front) continue;
+        if (need.side) { if (rule.anySide ? Math.max(cl.left, cl.right) < need.side : (cl.left < need.side || cl.right < need.side)) continue; } }
+      else if (need.all && Math.min(cl.back, cl.front, cl.left, cl.right) < need.all) continue;
+      else if (!need.all && Math.min(cl.back, cl.front, cl.left, cl.right) < 30) continue;
+      const lr = Math.abs(Math.min(cl.left, 400) - Math.min(cl.right, 400)), score = (o.score ? o.score(f) : 0) - (o.near ? Math.hypot(x - o.near.x, y - o.near.y) * 0.25 : 0) + (WALL_FURN.has(type) ? Math.min(cl.front, 300) * 0.5 - lr * 0.6 : -lr - Math.abs(Math.min(cl.front, 400) - Math.min(cl.back, 400)));
+      res.push({ f, cl, score }); } }
+  res.sort((a, b) => b.score - a.score); const pick = [];
+  for (const r of res) { if (pick.every(p => Math.hypot(p.f.x - r.f.x, p.f.y - r.f.y) > 90 || p.f.rot !== r.f.rot && Math.hypot(p.f.x - r.f.x, p.f.y - r.f.y) > 40)) pick.push(r); if (pick.length >= 3) break; }
+  return pick;
+}
+const SMALLER = { dining6: ['dining4sq', 'dining4r'], bed2: ['bed1'], sofa3: ['armchairR', 'armchair'], bath: ['shower'], island: ['counter'], sinkRect: ['sinkR'] };
+const nearInfra = (x, y, types) => { let best = Infinity; for (const n of planInfra(P.plan)) { if (!types.includes(n.type)) continue; const ex = n.x2 - n.x1, ey = n.y2 - n.y1, L2 = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((x - n.x1) * ex + (y - n.y1) * ey) / L2)); best = Math.min(best, Math.hypot(x - (n.x1 + t * ex), y - (n.y1 + t * ey))); } return best; };
+const PLUMB_OF = { toilet: ['drain', 'toilet'], shower: ['drain', 'shower'], bath: ['drain', 'bath'], sinkR: ['water', 'sink'], sinkRect: ['water', 'sink'] };
+
+// ---------- 💡 חלופות לפי מטרה ----------
+function altDialog() {
+  if (P.showOriginal) return toast('במצב "לפני" אי אפשר לערוך');
+  if (!P.plan.walls.length) return toast('קודם צריך תוכנית — משרטטים, מעלים, או "➕ חדר לפי מידות" בכלי 🏷️ חדרים');
+  const rooms = planRooms(P.plan);
+  modal('💡 חלופות — מה רוצים לעשות?', `<div id="gl"></div>`, (b, close) => {
+    const box = $('#gl', b), back = () => `<button class="btn sec sm" id="glB" style="margin-bottom:8px">‹ חזרה</button>`, bindBack = () => { const x = $('#glB', box); if (x) x.onclick = home; };
+    const rsel = (id, skip) => `<select id="${id}">${rooms.filter(r => r !== skip).map(r => `<option value="${r.id}">${esc(roomTitle(r))}</option>`).join('')}</select>`;
+    const rule = (lv, t) => `<div class="rule ${lv}" style="margin-top:6px"><span class="dot ${lv}"></span><div>${t}</div></div>`;
+    const apply = (fn) => { fn(); changed(); draw(); renderProps(); };
+    const placeBtn = (sp, i) => `<button class="btn ${i ? 'sec' : ''} full" data-sp="${i}" style="margin-top:6px">📍 להניח — אפשרות ${i + 1} (מלפנים ${sp.cl.front === Infinity ? '—' : Math.round(sp.cl.front)} ס"מ${WALL_FURN.has(sp.f.type) ? '' : `, מהצדדים ${Math.round(Math.min(sp.cl.left, sp.cl.right))}`})</button>`;
+    const bindPlace = (spots, after) => box.querySelectorAll('[data-sp]').forEach(bt => bt.onclick = () => { const sp = spots[+bt.dataset.sp], f = { id: 'f' + uid(), ...sp.f }; apply(() => { P.plan.furniture = P.plan.furniture || []; P.plan.furniture.push(f); P.sel = { kind: 'furn', id: f.id }; }); close(); toast(`${FURN[f.type].name} הונח · אפשר לגרור, לסובב או לבטל ב-↶`, 4000); after && after(f); });
+    function home() {
+      box.innerHTML = `<div class="muted" style="margin-bottom:8px">בוחרים מטרה — המערכת בודקת מול הקירות, התשתיות וספר הכללים ומציעה מה אפשר. מיידי, בלי AI.</div>
+        ${rooms.length ? '' : rule('orange', 'כדי שהמערכת תדע מה זה "המטבח" ומה זה "הסלון" — קודם מסמנים את החדרים (פעם אחת). <button class="btn sm" id="glRooms" style="margin-top:6px">🏷️ לסמן חדרים</button>')}
+        ${[['open', '🔓 לפתוח בין שני חדרים', 'למשל מטבח לסלון — הסרת קיר, הסרה חלקית או פתח'], ['grow', '📐 להגדיל חדר', 'איזה קיר מותר להזיז, ולאן'], ['furn', '🛋️ להכניס רהיט', 'אי למטבח, מיטה זוגית, פינת אוכל… האם יש מקום ואיפה'], ['bath', '🚿 שינוי בחדר רחצה / שירותים', 'אסלה, כיור, מקלחון — מול קווי המים והביוב'], ['ai', '✍️ לכתוב במילים שלי (AI)', 'טקסט חופשי — דורש מפתח AI']].map(([k, t, d]) =>
+          `<button class="card" data-g="${k}" style="display:block;width:100%;text-align:right;margin:0 0 8px;border:1px solid var(--line)" ${!rooms.length && k !== 'ai' ? 'disabled' : ''}><b>${t}</b><div class="muted" style="font-size:13px">${d}</div></button>`).join('')}`;
+      const gr = $('#glRooms', box); if (gr) gr.onclick = () => { close(); setTool('room'); renderProps(); toast('נוגעים בתוך כל חדר ובוחרים מה הוא', 4000); };
+      box.querySelectorAll('[data-g]').forEach(bt => bt.onclick = () => ({ open: gOpen, grow: gGrow, furn: gFurn, bath: gBath, ai: () => { close(); altAIDialog(); } })[bt.dataset.g]());
+    }
+    function gOpen() {
+      if (rooms.length < 2) { box.innerHTML = back() + rule('orange', 'צריך לפחות שני חדרים מסומנים.'); return bindBack(); }
+      box.innerHTML = back() + `<label>חדר ראשון</label>${rsel('gA')}<label>חדר שני</label>${rsel('gB')}<button class="btn full" id="go" style="margin-top:10px">בדיקה</button><div id="gr"></div>`; bindBack(); $('#gB', box).selectedIndex = 1;
+      $('#go', box).onclick = () => { const A = rooms.find(r => r.id === $('#gA', box).value), B = rooms.find(r => r.id === $('#gB', box).value), out = $('#gr', box); if (A === B) return toast('בוחרים שני חדרים שונים');
+        const RA = roomReg(A), RB = roomReg(B); if (!RA || !RB) { out.innerHTML = rule('orange', 'לא הצלחתי לזהות את שטח אחד החדרים.'); return; }
+        if (inRegion(RA, B.x, B.y)) { out.innerHTML = rule('green', `${esc(roomTitle(A))} ו${esc(roomTitle(B))} כבר פתוחים זה לזה — אין ביניהם קיר.`); return; }
+        const wa = regionWalls(P.plan, RA), wb = regionWalls(P.plan, RB), shared = [];
+        for (const x of wa) for (const y of wb) if (x.w === y.w && x.side !== y.side) { const a = Math.max(x.a, y.a), e = Math.min(x.b, y.b); if (e - a >= 40) shared.push({ w: x.w, a, b: e }); }
+        if (!shared.length) { out.innerHTML = rule('orange', 'אין קיר משותף בין שני החדרים האלה — הם לא צמודים, ולכן אי אפשר לפתוח ביניהם ישירות.'); return; }
+        out.innerHTML = shared.map((s, i) => { const L = len(s.w), whole = (s.b - s.a) > L * 0.85, c = wallRemoveCheck(s.w), hits = c.hits.filter(h => h.span[1] > s.a && h.span[0] < s.b);
+          let lv = c.wallLevel; for (const h of hits) lv = worst(lv, infraRule(h.n.type, 'remove'));
+          return `<div class="card" style="margin-top:10px;border:1px solid var(--line)"><b>${esc(WR(s.w).name)} · קטע משותף ${Math.round(s.b - s.a)} ס"מ${whole ? '' : ` (מתוך קיר של ${Math.round(L)})`}</b>
+            ${rule(lv, lv === 'green' ? 'מותר להסיר — אין מניעה בספר הכללים ואין תשתית מסומנת בקטע הזה.' : (c.reasons.filter(r => r.wall).map(r => esc(r.text)).concat(hits.map(h => `${(INFRA[h.n.type] || INFRA.elec).icon} ${(INFRA[h.n.type] || INFRA.elec).name} עובר בקטע הזה`)).join('<br>')))}
+            <button class="btn full" data-sh="${i}" style="margin-top:8px">${lv === 'green' ? '🗑️ להסיר את הקטע המשותף' : '💡 לראות חלופות לקטע הזה'}</button></div>`; }).join('');
+        out.querySelectorAll('[data-sh]').forEach(bt => bt.onclick = () => { const s = shared[+bt.dataset.sh], L = len(s.w); close();
+          let target = s.w; if ((s.b - s.a) <= L * 0.85) { const parts = splitWall(s.w, [s.a, s.b]); target = parts.find(p => Math.abs(p.a - s.a) < 1)?.w || s.w; } // הקיר ממשיך מעבר לחדרים — מטפלים רק בקטע המשותף
+          removeWallFlow(target, () => { changed(); draw(); renderProps(); toast('בוצע · ↶ מבטל', 3000); }); }); };
+    }
+    function gGrow() {
+      box.innerHTML = back() + `<label>איזה חדר להגדיל?</label>${rsel('gA')}<button class="btn full" id="go" style="margin-top:10px">בדיקה</button><div id="gr"></div>`; bindBack();
+      $('#go', box).onclick = () => { const A = rooms.find(r => r.id === $('#gA', box).value), RA = roomReg(A), out = $('#gr', box); if (!RA || RA.open) { out.innerHTML = rule('orange', 'החדר הזה לא סגור בקירות — אי אפשר לחשב.'); return; }
+        const ws = regionWalls(P.plan, RA).filter(x => x.cover > 0.3), rows = ws.map(x => { const w = x.w, L = len(w), nx = -(w.y2 - w.y1) / L * -x.side, ny = (w.x2 - w.x1) / L * -x.side; // הנורמל שפונה החוצה מהחדר
+          const mx = (w.x1 + w.x2) / 2 + nx * ((w.thick || 10) / 2 + RA.G.cs * 2), my = (w.y1 + w.y2) / 2 + ny * ((w.thick || 10) / 2 + RA.G.cs * 2), Rn = roomRegion(P.plan, { x: mx, y: my });
+          const nb = Rn && !Rn.open ? rooms.find(r => r !== A && inRegion(Rn, r.x, r.y)) : null, outside = !Rn || Rn.open;
+          const cr = changeRule(w), hits = infraOnWall(w); let lv = cr ? cr.level : 'green'; const why = []; if (cr) why.push(esc(cr.msg));
+          for (const h of hits) { lv = worst(lv, infraRule(h.n.type, 'remove')); why.push(`${(INFRA[h.n.type] || INFRA.elec).icon} ${(INFRA[h.n.type] || INFRA.elec).name} עובר בקיר — הזזה מחייבת העתקה`); }
+          if (outside) { lv = 'red'; why.unshift('הקיר פונה אל מחוץ לדירה — אי אפשר להגדיל לכיוון הזה.'); }
+          return { ...x, nx, ny, nb, lv, why, L, shared: x.cover < 0.85 || (x.b - x.a) < L * 0.85 }; }).sort((p, q) => LV[p.lv] - LV[q.lv]);
+        out.innerHTML = `<div class="muted" style="margin-top:8px">${esc(roomTitle(A))} · ${RA.area.toFixed(1)} מ"ר · ${rows.length} קירות</div>` + rows.map((r, i) => `<div class="card" style="margin-top:8px;border:1px solid var(--line)"><b>${esc(WR(r.w).name)} · ${Math.round(r.L)} ס"מ${r.nb ? ' · מעבר לו: ' + esc(roomTitle(r.nb)) : ''}</b>
+          ${rule(r.lv, r.lv === 'green' ? 'מותר להזיז.' : r.why.join('<br>'))}
+          ${r.lv === 'red' ? '' : `${r.shared ? '<div class="muted" style="font-size:12px;margin-top:4px">שימו לב: הקיר ארוך מהחדר — כולו יזוז, גם בחדרים הסמוכים.</div>' : ''}<div class="row" style="gap:6px;margin-top:8px;align-items:center"><span>להזיז החוצה ב־</span><input type="number" inputmode="numeric" data-mv="${i}" value="50" style="width:76px;text-align:center"><span>ס"מ</span><button class="btn sm" data-go="${i}" style="margin-inline-start:auto">להזיז</button></div>`}</div>`).join('');
+        out.querySelectorAll('[data-go]').forEach(bt => bt.onclick = () => { const r = rows[+bt.dataset.go], dcm = Math.max(5, +out.querySelector(`[data-mv="${bt.dataset.go}"]`).value || 0);
+          if (r.lv === 'orange' && !confirm('⚠️ ' + r.why.join('\n').replace(/<[^>]+>/g, '') + '\n\nלהזיז בכל זאת (באחריות איש מקצוע)?')) return;
+          const a0 = RA.area; apply(() => { const w = r.w, dx = Math.round(r.nx * dcm), dy = Math.round(r.ny * dcm), links = [...linkedEnds(w, 1), ...linkedEnds(w, 2)], Lw = len(w) || 1, tee = [];
+            // קירות שנשענים על הקיר הזה (חיבור T) — מתארכים או מתקצרים יחד איתו, כדי שהחדרים יישארו סגורים
+            for (const o of P.plan.walls) if (o !== w) for (const e of [1, 2]) { if (links.some(([lo, le]) => lo === o && le === e)) continue; const x = o['x' + e], y = o['y' + e], t = Math.max(0, Math.min(1, ((x - w.x1) * (w.x2 - w.x1) + (y - w.y1) * (w.y2 - w.y1)) / (Lw * Lw))); if (Math.hypot(x - (w.x1 + t * (w.x2 - w.x1)), y - (w.y1 + t * (w.y2 - w.y1))) <= (w.thick || 10) / 2 + 6) tee.push([o, e]); }
+            moveWallBy(w, dx, dy, [...links, ...tee]); clampOpenings(w); });
+          const R2 = roomReg(A); close(); toast(`הקיר הוזז ${dcm} ס"מ · ${roomTitle(A)}: ${a0.toFixed(1)} ← ${R2 ? R2.area.toFixed(1) : '?'} מ"ר${r.nb ? ' · ' + roomTitle(r.nb) + ' קטן בהתאם' : ''} · ↶ מבטל`, 6000); }); };
+    }
+    function spotsReport(A, type, out, extra) {
+      const RA = roomReg(A); if (!RA || RA.open) { out.innerHTML = rule('orange', 'החדר הזה לא סגור בקירות — אי אפשר לחשב.'); return; }
+      const d = FURN[type], ru = FURN_RULES[type], sc = extra?.score; let spots = findSpots(RA, type, { score: sc, near: A }), html = '';
+      if (spots.length) html = rule('green', `<b>${d.name} (${d.w}×${d.d}) נכנס ב${esc(roomTitle(A))}</b>${ru ? '<br>' + esc(ru.msg) : ''}`) + spots.map((sp, i) => (extra?.note ? extra.note(sp) : '') + placeBtn(sp, i)).join('');
+      else { const tight = findSpots(RA, type, { relax: 0.8, score: sc, near: A });
+        if (tight.length) { spots = tight; html = rule('orange', `<b>${d.name} נכנס רק בדוחק</b> — עם מרווחים קטנים ב־20% ממה שספר הכללים דורש.${ru ? '<br>' + esc(ru.msg) : ''}`) + spots.map((sp, i) => placeBtn(sp, i)).join(''); }
+        else { html = rule('red', `<b>אין מקום ל${d.name} (${d.w}×${d.d}) ב${esc(roomTitle(A))}</b> לפי המרווחים בספר הכללים.${ru ? '<br>' + esc(ru.msg) : ''}`);
+          const alt = (SMALLER[type] || []).map(t => ({ t, s: findSpots(RA, t, {}) })).filter(x => x.s.length);
+          html += alt.length ? rule('green', 'מה כן נכנס: ' + alt.map(x => `<button class="btn sec sm" data-alt2="${x.t}" style="margin:3px">${FURN[x.t].name}</button>`).join('')) : rule('orange', 'אפשרויות: להזיז רהיט קיים, או להגדיל את החדר (חזרה ← "📐 להגדיל חדר").'); } }
+      out.innerHTML = html; bindPlace(spots);
+      out.querySelectorAll('[data-alt2]').forEach(bt => bt.onclick = () => spotsReport(A, bt.dataset.alt2, out, extra));
+    }
+    function gFurn() {
+      const types = ['island', 'dining6', 'dining4sq', 'dining4r', 'bed2', 'bed1', 'wardrobe', 'sofa3', 'tvunit', 'counter', 'fridge'].filter(t => FURN[t]);
+      box.innerHTML = back() + `<label>באיזה חדר?</label>${rsel('gA')}<label>מה להכניס?</label><select id="gT">${types.map(t => `<option value="${t}">${FURN[t].name} (${FURN[t].w}×${FURN[t].d})</option>`).join('')}</select><button class="btn full" id="go" style="margin-top:10px">בדיקה</button><div id="gr"></div>`; bindBack();
+      $('#go', box).onclick = () => spotsReport(rooms.find(r => r.id === $('#gA', box).value), $('#gT', box).value, $('#gr', box));
+    }
+    function gBath() {
+      const pm = PR().plumb || {}, wet = rooms.filter(r => ['bathroom', 'toilet'].includes(r.type)), list = wet.length ? wet : rooms;
+      box.innerHTML = back() + `<label>באיזה חדר?</label><select id="gA">${list.map(r => `<option value="${r.id}">${esc(roomTitle(r))}</option>`).join('')}</select>
+        <label>מה רוצים?</label><select id="gT"><option value="toilet">להוסיף / להזיז אסלה</option><option value="sinkRect">להוסיף / להזיז כיור</option><option value="shower">מקלחון</option><option value="bath">אמבטיה</option><option value="swap">מקלחון במקום האמבטיה הקיימת</option></select>
+        <button class="btn full" id="go" style="margin-top:10px">בדיקה</button><div id="gr"></div>`; bindBack();
+      $('#go', box).onclick = () => { const A = rooms.find(r => r.id === $('#gA', box).value), out = $('#gr', box), RA = roomReg(A); let type = $('#gT', box).value;
+        if (!RA) { out.innerHTML = rule('orange', 'לא הצלחתי לזהות את שטח החדר.'); return; }
+        if (type === 'swap') { const bt = (P.plan.furniture || []).find(f => f.type === 'bath' && inRegion(RA, f.x, f.y)); if (!bt) { out.innerHTML = rule('orange', 'לא מצאתי אמבטיה בחדר הזה. אפשר לבחור "מקלחון" כדי לבדוק איפה הוא נכנס.'); return; }
+          const sh = FURN.shower, a = (bt.rot || 0) * Math.PI / 180, off = bt.w / 2 - sh.w / 2, nf = { id: 'f' + uid(), type: 'shower', w: sh.w, d: sh.d, rot: bt.rot || 0, x: Math.round(bt.x - Math.cos(a) * off), y: Math.round(bt.y - Math.sin(a) * off) };
+          out.innerHTML = rule('green', `<b>אפשר.</b> המקלחון (${sh.w}×${sh.d}) יושב על מקום האמבטיה ומשתמש באותו ניקוז — בלי להזיז צנרת. מתפנים ${bt.w - sh.w} ס"מ לאורך הקיר.`) + `<button class="btn full" id="sw" style="margin-top:8px">להחליף אמבטיה במקלחון</button>`;
+          $('#sw', out).onclick = () => { apply(() => { P.plan.furniture = P.plan.furniture.filter(f => f !== bt); P.plan.furniture.push(nf); P.sel = { kind: 'furn', id: nf.id }; }); close(); toast('האמבטיה הוחלפה במקלחון · ↶ מבטל', 3500); }; return; }
+        const [inf, key] = PLUMB_OF[type], max = pm[key] || 150, has = planInfra(P.plan).some(n => n.type === inf), nm = (INFRA[inf] || {}).name;
+        spotsReport(A, type, out, { score: (f) => has ? -nearInfra(f.x, f.y, [inf]) * 1.5 : 0,
+          note: (sp) => { if (!has) return ''; const dd = Math.round(nearInfra(sp.f.x, sp.f.y, [inf])); return rule(dd <= max ? 'green' : 'orange', dd <= max ? `במרחק ${dd} ס"מ מ${nm} — בטווח (עד ${max} ס"מ).` : `במרחק ${dd} ס"מ מ${nm} — מעבר ל־${max} ס"מ שבספר הכללים. דורש אינסטלטור (שיפועים / הגבהת רצפה).`); } });
+        if (!has) out.insertAdjacentHTML('afterbegin', rule('orange', `בתוכנית לא סומן ${nm}. הבדיקה כרגע רק לפי מקום ומרווחים — כדי לבדוק גם מרחק מהצנרת, מסמנים אותה בכלי "⚡ תשתיות".`)); };
+    }
+    home();
+  });
+}
+// חיתוך קיר לקטעים בנקודות cuts (ס"מ לאורכו). מחזיר [{w,a,b}]; פתחים ו"מצב קיים" נשמרים
+function splitWall(w, cuts) {
+  const L = len(w), ux = (w.x2 - w.x1) / L, uy = (w.y2 - w.y1) / L, pts = [0, ...cuts.filter(c => c > 5 && c < L - 5).sort((a, b) => a - b), L], ops = P.plan.openings.filter(o => o.wallId === w.id), out = [], ex = isExisting(w);
+  if (pts.length < 3) return [{ w, a: 0, b: L }];
+  P.plan.walls = P.plan.walls.filter(x => x !== w); P.plan.openings = P.plan.openings.filter(o => o.wallId !== w.id);
+  for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], nw = { ...w, id: 'w' + uid(), x1: Math.round(w.x1 + ux * a), y1: Math.round(w.y1 + uy * a), x2: Math.round(w.x1 + ux * b), y2: Math.round(w.y1 + uy * b) };
+    P.plan.walls.push(nw); if (ex) P.plan.original.walls.push({ ...nw }); out.push({ w: nw, a, b });
+    for (const o of ops) if (o.pos >= a && o.pos < b) P.plan.openings.push({ ...o, wallId: nw.id, pos: o.pos - a }); }
+  return out;
+}
+
+window.__plan.rooms = { roomRegion, regionWalls, findSpots, altDialog, roomTap, roomByDimsDialog };
 window.__plan.infra = { removeWallFlow, wallRemoveCheck, infraTap };
 window.Plan = { open, printSVG, buildDXF, WALL_TYPES };
 })();

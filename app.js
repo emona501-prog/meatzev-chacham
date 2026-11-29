@@ -2,7 +2,7 @@
 // מעצב חכם — אפליקציית סקיצות לעיצוב פנים והום סטיילינג
 // חי אפליקציות
 // =====================================================================
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 const DEFAULT_MODEL = 'gemini-2.5-flash-image';
 // רמות איכות להדמיה — לכל רמה רשימת מודלים לפי סדר (אם גוגל מחליפה שם, עוברים לבא / למה שגוגל ממליצה)
 const TIERS = {
@@ -2320,7 +2320,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // כללים (ספר הכללים)
 // =====================================================================
 // 📐 כללי שרטוט — מתוך ספר הכללים; חלים על השרטוט, התלת־ממד, האזהרות וה-AI
-function planRulesNow() { const b = window.PLAN_RULES, c = (S.custom && S.custom.plan) || {}; const walls = {}; for (const k of Object.keys(b.walls)) walls[k] = { ...b.walls[k], ...((c.walls || {})[k] || {}) }; return { walls, furn: { ...b.furn, ...(c.furn || {}) }, open: { ...b.open, ...(c.open || {}) }, thick: c.thick || b.thick || [10, 15, 20, 25, 30], ticks: { ...(b.ticks || {}), ...(c.ticks || {}) }, infra: Object.fromEntries(Object.keys(b.infra || {}).map(k => [k, { ...b.infra[k], ...((c.infra || {})[k] || {}) }])) }; }
+function planRulesNow() { const b = window.PLAN_RULES, c = (S.custom && S.custom.plan) || {}; const walls = {}; for (const k of Object.keys(b.walls)) walls[k] = { ...b.walls[k], ...((c.walls || {})[k] || {}) }; return { walls, furn: { ...b.furn, ...(c.furn || {}) }, open: { ...b.open, ...(c.open || {}) }, thick: c.thick || b.thick || [10, 15, 20, 25, 30], ticks: { ...(b.ticks || {}), ...(c.ticks || {}) }, infra: Object.fromEntries(Object.keys(b.infra || {}).map(k => [k, { ...b.infra[k], ...((c.infra || {})[k] || {}) }])), plumb: { ...(b.plumb || {}), ...(c.plumb || {}) } }; }
 function planRuleLines() { // אותם כללים בדיוק — גם להנחיות ה-AI
   const p = planRulesNow(), L = { red: 'אסור', orange: 'מותר רק עם בדיקה של איש מקצוע', green: 'מותר' }, out = [];
   out.push({ level: 'orange', text: 'כללי השרטוט הבאים הם העדכניים — אם הם סותרים כלל אחר, הם גוברים.' });
@@ -2330,6 +2330,7 @@ function planRuleLines() { // אותם כללים בדיוק — גם להנחי
   }
   out.push({ level: 'green', text: 'גמרים מותרים בכל קיר — גם בקיר חיצוני, נושא וממ"ד: צבע, טיח דקורטיבי, חיפוי, טפט, תמונות, מדפים ותאורה. הכללים של הקירות חלים רק על פתיחת פתח, הזזה/שינוי והריסה של הקיר עצמו.' });
   for (const r of Object.values(p.infra)) out.push({ level: [r.remove, r.open].includes('red') ? 'red' : [r.remove, r.open].includes('orange') ? 'orange' : 'green', text: `${r.name} שעובר בקיר: הריסת הקיר — ${L[r.remove]}; פתח בדיוק במקום הזה — ${L[r.open]}.` });
+  out.push({ level: 'orange', text: `מרחק מקסימלי מהצנרת המסומנת: אסלה עד ${p.plumb.toilet} ס"מ מקו הביוב, מקלחון ${p.plumb.shower}, אמבטיה ${p.plumb.bath}; כיור עד ${p.plumb.sink} ס"מ מקו המים. מעבר לזה — רק עם אינסטלטור.` });
   const f = p.furn, rg = (a, b) => b > 0 ? `${a}–${b}` : `לפחות ${a}`; out.push({ level: 'green', text: `מרווחים (מינימום–מקסימום): ${rg(f.bedSide, f.bedSideMax)} ס"מ בצדי מיטה, ${rg(f.bedFront, f.bedFrontMax)} ס"מ מול מיטה, ${rg(f.dining, f.diningMax)} ס"מ סביב שולחן אוכל, ${rg(f.island, f.islandMax)} ס"מ סביב אי, ${rg(f.wardrobeFront, f.wardrobeFrontMax)} ס"מ מול ארון.` });
   out.push({ level: 'orange', text: `עובי קיר תמיד אחד מ: ${p.thick.join(', ')} ס"מ. קנה מידה: ${Object.entries(p.ticks).map(([k, v]) => `1:${k} — כל פס בסרגל = ${v} ס"מ`).join(' · ')} (למשל ב-1:50 קיר 15 = ${15 / (p.ticks[50] || 5)} פסים).` });
   out.push({ level: 'green', text: `ברירת מחדל: דלת ${p.open.doorW}×${p.open.doorH} ס"מ, חלון ${p.open.winW}×${p.open.winH} ס"מ בגובה ${p.open.winSill} ס"מ מהרצפה.` });
@@ -2351,6 +2352,9 @@ function planRulesCard(ed) {
     ${Object.entries(p.infra).map(([k, r]) => { const w = [r.remove, r.open].includes('red') ? 'red' : [r.remove, r.open].includes('orange') ? 'orange' : 'green'; return `<div class="rule ${w}"><span class="dot ${w}"></span><div class="grow"><b>${esc(r.name)}</b>
       ${ed ? `<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;margin-top:6px"><span>הריסת הקיר</span><select data-pi="${k}|remove" style="padding:6px;width:auto">${['red', 'orange', 'green'].map(l => `<option value="${l}" ${r.remove === l ? 'selected' : ''}>${L[l]}</option>`).join('')}</select><span>פתח במקום הזה</span><select data-pi="${k}|open" style="padding:6px;width:auto">${['red', 'orange', 'green'].map(l => `<option value="${l}" ${r.open === l ? 'selected' : ''}>${L[l]}</option>`).join('')}</select></div>`
         : `<br>הריסת הקיר — ${L[r.remove]} · פתח במקום הזה — ${L[r.open]}`}</div></div>`; }).join('')}
+    <h3 style="margin-top:12px">🚿 מרחק מקסימלי מהצנרת (ס"מ)</h3>
+    <div class="muted" style="font-size:12px;margin-bottom:4px">כמה רחוק מותר להציב כלי סניטרי מקו הביוב / המים שסומן בתוכנית. מעבר לזה — אזהרה.</div>
+    <div class="grid2">${[['toilet', 'אסלה ← ביוב'], ['shower', 'מקלחון ← ביוב'], ['bath', 'אמבטיה ← ביוב'], ['sink', 'כיור ← מים']].map(([k, lb]) => `<div><label>${lb}</label><input type="number" inputmode="numeric" data-pn="plumb|${k}" value="${p.plumb[k] ?? ''}" ${ed ? '' : 'disabled'}></div>`).join('')}</div>
     <h3 style="margin-top:12px">↔️ מרווחים סביב רהיטים (ס"מ)</h3>
     <div class="muted" style="font-size:12px;margin-bottom:4px">לכל מרווח: מינימום – מקסימום (מקסימום ריק = בלי הגבלה). למשל צדי מיטה 60 – 100.</div>
     ${[['bedSide', 'צדי מיטה'], ['bedFront', 'מול מיטה'], ['dining', 'סביב שולחן אוכל'], ['island', 'סביב אי מטבח'], ['wardrobeFront', 'מול ארון']].map(([k, lb]) => `<div class="row" style="gap:6px;align-items:center;margin:4px 0"><span class="grow">${lb}</span>
@@ -2366,7 +2370,7 @@ function planRulesCard(ed) {
     ${ed ? '' : '<div class="muted" style="margin-top:6px">לשינוי: "✏️ עריכה" למעלה.</div>'}</div>`;
 }
 function bindPlanRules(app) {
-  const C = () => { const c = editableRules(); c.plan = c.plan || { walls: {}, furn: {}, open: {} }; c.plan.walls = c.plan.walls || {}; c.plan.furn = c.plan.furn || {}; c.plan.open = c.plan.open || {}; return c.plan; };
+  const C = () => { const c = editableRules(); c.plan = c.plan || { walls: {}, furn: {}, open: {} }; c.plan.walls = c.plan.walls || {}; c.plan.furn = c.plan.furn || {}; c.plan.open = c.plan.open || {}; c.plan.plumb = c.plan.plumb || {}; return c.plan; };
   app.querySelectorAll('[data-pw]').forEach(el => el.onchange = () => { const [k, act] = el.dataset.pw.split('|'), p = C(); p.walls[k] = { ...(p.walls[k] || {}), [act]: el.value }; rulesChanged(); toast('הכלל עודכן — חל עכשיו בכל האפליקציה'); render(); });
   app.querySelectorAll('[data-pi]').forEach(el => el.onchange = () => { const [k, act] = el.dataset.pi.split('|'), p = C(); p.infra = p.infra || {}; p.infra[k] = { ...(p.infra[k] || {}), [act]: el.value }; rulesChanged(); toast('הכלל עודכן — חל עכשיו בכל האפליקציה'); render(); });
   app.querySelectorAll('[data-pm]').forEach(el => el.onchange = () => { const p = C(), v = Math.max(0, +el.value || 0); p.walls.mamad = { ...(p.walls.mamad || {}), [el.dataset.pm]: v }; rulesChanged(); toast('הכלל עודכן'); });

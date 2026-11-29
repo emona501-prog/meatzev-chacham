@@ -224,5 +224,7 @@ window.PLAN_RULES = {
     drain: { name: 'ביוב / ניקוז (קולטן)', remove: 'red', open: 'red' },
     gas:   { name: 'קו גז', remove: 'red', open: 'red' },
     ac:    { name: 'מיזוג / תעלה', remove: 'orange', open: 'orange' }
-  }
+  },
+  // מרחק מקסימלי (ס"מ) של כלי סניטרי מקו הביוב / המים המסומן — מעבר לזה: אזהרה
+  plumb: { toilet: 100, shower: 200, bath: 200, sink: 300 }
 };
