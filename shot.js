@@ -84,3 +84,47 @@ function shotImport(dataURL, link) {
   window.addEventListener('resize', fit, { passive: true });
 }
 async function shotPick() { const f = await pickFiles(false); if (!f || !f[0]) return; shotImport(await compressImage(f[0], 2200, 0.9), ''); }
+
+// ---------- ✂️ גזירה חכמה במכשיר (בלי AI בענן ובלי מפתח): רשת קטנה שמזהה את האובייקט המרכזי גם על רקע מצולם ----------
+// המודל: U²-Net-p (Apache-2.0), רץ בדפדפן דרך onnxruntime-web. נטען רק בפעם הראשונה שצריך אותו.
+let _mlP = null;
+function mlSession() {
+  return _mlP = _mlP || (async () => {
+    if (!window.ort) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/ort/ort.wasm.min.js'; s.onload = res; s.onerror = () => rej(new Error('ort')); document.head.appendChild(s); });
+    ort.env.wasm.wasmPaths = new URL('vendor/ort/', location.href).href; ort.env.wasm.numThreads = 1;
+    return await ort.InferenceSession.create('vendor/ort/u2netp.onnx', { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  })().catch(e => { _mlP = null; throw e; });
+}
+// האם הרקע של התמונה אחיד ובהיר (אז הגזירה הפשוטה מהקצוות מספיקה ומדויקת יותר)
+async function bgIsUniform(src) {
+  const im = await loadImg(src), W = 120, H = Math.max(8, Math.round(im.height * W / im.width)), c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(im, 0, 0, W, H);
+  const p = x.getImageData(0, 0, W, H).data, px = []; for (let i = 0; i < W; i++) { px.push(i, (H - 1) * W + i); } for (let j = 0; j < H; j++) { px.push(j * W, j * W + W - 1); }
+  const ch = [0, 1, 2].map(q => px.map(k => p[k * 4 + q]).sort((a, b) => a - b)[px.length >> 1]); if (Math.min(...ch) < 170) return false;
+  const ok = px.filter(k => Math.abs(p[k * 4] - ch[0]) < 22 && Math.abs(p[k * 4 + 1] - ch[1]) < 22 && Math.abs(p[k * 4 + 2] - ch[2]) < 22).length; return ok / px.length > 0.88;
+}
+async function mlCutout(src) {
+  const sess = await mlSession(), im = await loadImg(src), N = 320;
+  const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'); x.drawImage(im, 0, 0, N, N);
+  const d = x.getImageData(0, 0, N, N).data, f = new Float32Array(3 * N * N), mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225]; let mx = 1; for (let i = 0; i < d.length; i += 4) mx = Math.max(mx, d[i], d[i + 1], d[i + 2]);
+  for (let i = 0; i < N * N; i++) for (let q = 0; q < 3; q++) f[q * N * N + i] = (d[i * 4 + q] / mx - mean[q]) / std[q];
+  const out = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', f, [1, 3, N, N]) }), m = out[sess.outputNames[0]].data;
+  let lo = Infinity, hi = -Infinity; for (let i = 0; i < N * N; i++) { if (m[i] < lo) lo = m[i]; if (m[i] > hi) hi = m[i]; }
+  const mc = document.createElement('canvas'); mc.width = mc.height = N; const mxx = mc.getContext('2d'), md = mxx.createImageData(N, N);
+  for (let i = 0; i < N * N; i++) { const v = Math.round((m[i] - lo) / ((hi - lo) || 1) * 255); md.data[i * 4] = md.data[i * 4 + 1] = md.data[i * 4 + 2] = v; md.data[i * 4 + 3] = 255; } mxx.putImageData(md, 0, 0);
+  // מגדילים את המסכה לגודל התמונה (החלקה), מחדדים את הקצה ומנקים חלקים קטנים ומנותקים
+  const sc = Math.min(1, 1000 / Math.max(im.width, im.height)), W = Math.round(im.width * sc), H = Math.round(im.height * sc);
+  const o = document.createElement('canvas'); o.width = W; o.height = H; const ox = o.getContext('2d'); ox.drawImage(im, 0, 0, W, H);
+  const big = document.createElement('canvas'); big.width = W; big.height = H; const bx = big.getContext('2d'); bx.imageSmoothingQuality = 'high'; bx.drawImage(mc, 0, 0, W, H);
+  const a = bx.getImageData(0, 0, W, H).data, id = ox.getImageData(0, 0, W, H), p = id.data; let cover = 0;
+  for (let k = 0; k < W * H; k++) { const v = a[k * 4] / 255, al = v < 0.42 ? 0 : v > 0.62 ? 1 : (v - 0.42) / 0.2; p[k * 4 + 3] = Math.round(al * 255); if (al > 0.5) cover++; }
+  if (cover < W * H * 0.02) throw new Error('לא זוהה אובייקט בתמונה');
+  { const lab = new Int32Array(W * H), sizes = [0]; let n = 0;
+    for (let k = 0; k < W * H; k++) { if (p[k * 4 + 3] < 128 || lab[k]) continue; n++; let cnt = 0; const q = [k]; lab[k] = n; while (q.length) { const v = q.pop(); cnt++; const xx = v % W, yy = (v / W) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = xx + dx, ny = yy + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const u = ny * W + nx; if (!lab[u] && p[u * 4 + 3] >= 128) { lab[u] = n; q.push(u); } } } sizes.push(cnt); }
+    const bg = Math.max(...sizes), min = bg * 0.1; if (n > 1) for (let k = 0; k < W * H; k++) if (p[k * 4 + 3] && (!lab[k] ? false : sizes[lab[k]] < min)) p[k * 4 + 3] = 0; }
+  ox.putImageData(id, 0, 0);
+  let x0 = W, y0 = H, x1 = 0, y1 = 0; for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) if (p[(yy * W + xx) * 4 + 3] > 20) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
+  if (x1 <= x0) throw new Error('לא זוהה אובייקט בתמונה');
+  const r = document.createElement('canvas'); r.width = x1 - x0 + 1; r.height = y1 - y0 + 1; r.getContext('2d').drawImage(o, -x0, -y0);
+  let url = r.toDataURL('image/webp', 0.9); if (!url.startsWith('data:image/webp')) url = r.toDataURL('image/png'); return url;
+}

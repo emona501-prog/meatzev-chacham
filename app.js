@@ -2,7 +2,7 @@
 // מעצב חכם — אפליקציית סקיצות לעיצוב פנים והום סטיילינג
 // חי אפליקציות
 // =====================================================================
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 const DEFAULT_MODEL = 'gemini-2.5-flash-image';
 // רמות איכות להדמיה — לכל רמה רשימת מודלים לפי סדר (אם גוגל מחליפה שם, עוברים לבא / למה שגוגל ממליצה)
 const TIERS = {
@@ -884,7 +884,13 @@ async function ensureCuts() {
 async function itemCutout(it) {
   if (it.cut) { const c = (await getImg(it.cut)) || (await Sync.fetchImg(it.cut)); if (c) return c; }
   const src = (await getImg(it.img)) || (await Sync.fetchImg(it.img)) || it.th; if (!src) return null;
-  return cutoutWhite(src, it.img);
+  // רקע בהיר ואחיד → גזירה מדויקת מהקצוות. רקע מצולם (חדר, שולחן, טשטוש) → גזירה חכמה במכשיר, והתוצאה נשמרת במוצר
+  if (await bgIsUniform(src).catch(() => true)) return cutoutWhite(src, it.img);
+  if (CUT_CACHE['ml:' + it.img]) return CUT_CACHE['ml:' + it.img];
+  try { toast('✂️ גוזר את המוצר מהרקע… (בפעם הראשונה זה לוקח כמה שניות)', 5000); const url = await mlCutout(src); CUT_CACHE['ml:' + it.img] = url;
+    if (!it.demo && S.catalog.includes(it)) { it.cut = await putImg(url); it.cutPending = true; it.cutBy = 'ml'; it.updated = Date.now(); it.synced = false; save(); Sync.pushItem(it); }
+    return url; }
+  catch (e) { return cutoutWhite(src, it.img); }
 }
 async function cutoutWhite(src, key) { // מסיר את הרקע מהקצוות פנימה (המוצר נשמר גם אם יש בו לבן), ומנקה שאריות קטנות שנשארו מסביב
   if (key && CUT_CACHE[key]) return CUT_CACHE[key];
@@ -2613,7 +2619,7 @@ function renderSettings(app) {
     <div class="card"><h3>📄 הדפסה</h3>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="tstS" style="width:auto" ${isTester() ? 'checked' : ''}> 🧪 מצב בודקת — כפתור "יש לי הערה" בכל מסך, בלי סרטוני פתיחה</label>
       <div class="muted" style="margin:4px 0 8px">הדמיות שנוצרו היום: <b>${rendersToday()}</b> · סה"כ ${S.usage?.total || 0}. ניסיון שנכשל לא נספר.</div>
-      <div class="muted" style="font-size:11px;margin-bottom:8px">מודלים תלת־ממדיים: ספה — Glam Velvet Sofa © Wayfair, LLC (CC BY 4.0) · עציץ — Diffuse Transmission Plant © Darmstadt Graphics Group GmbH (CC BY 4.0) · כורסה — Sheen Chair, Wayfair (CC0). מתוך Khronos glTF Sample Assets.</div>
+      <div class="muted" style="font-size:11px;margin-bottom:8px">מודלים תלת־ממדיים: ספה — Glam Velvet Sofa © Wayfair, LLC (CC BY 4.0) · עציץ — Diffuse Transmission Plant © Darmstadt Graphics Group GmbH (CC BY 4.0) · כורסה — Sheen Chair, Wayfair (CC0). מתוך Khronos glTF Sample Assets. גזירת רקע במכשיר: U²-Net (Apache-2.0), onnxruntime-web (MIT).</div>
       <button class="btn sec full" id="fbAdm" style="margin-bottom:8px">🛠️ ניהול — הערות הבודקות וקישור לבודקות</button>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="advS" style="width:auto" ${isAdv() ? 'checked' : ''}> 🛠️ מצב מתקדם — תוכנית הבית, תלת־ממד, ספר הכללים, מידות ו-DXF</label>
       <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="pn" style="width:auto" ${st.printNotes ? 'checked' : ''}> להדפיס הערות בתיק הפרויקט</label></div>
