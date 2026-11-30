@@ -8,10 +8,11 @@ function parseDims(str) {
   const out = {}, g = (re) => { const m = s.match(re); return m ? n(m[m.length - 1]) : null; };
   out.h = g(/(?:גובה|ג׳|H)\s*[:=]?\s*(\d+(?:\.\d+)?)/i); out.w = g(/(?:רוחב|אורך|קוטר|ר׳|W|L|Ø)\s*[:=]?\s*(\d+(?:\.\d+)?)/i);
   const m = s.match(/(\d+(?:\.\d+)?)\s*[x×*X\/]\s*(\d+(?:\.\d+)?)(?:\s*[x×*X\/]\s*(\d+(?:\.\d+)?))?/);
-  if (m) { if (m[3]) { if (!out.w) out.w = Math.max(n(m[1]), n(m[2])); if (!out.h) out.h = n(m[3]); } else { if (!out.w) out.w = n(m[1]); if (!out.h) out.h = n(m[2]); } }
-  if (!out.w) delete out.w; if (!out.h) delete out.h; return out;
+  out.d = g(/(?:עומק|ע׳|D)\s*[:=]?\s*(\d+(?:\.\d+)?)/i);
+  if (m) { if (m[3]) { if (!out.w) out.w = Math.max(n(m[1]), n(m[2])); if (!out.d) out.d = Math.min(n(m[1]), n(m[2])); if (!out.h) out.h = n(m[3]); } else { if (!out.w) out.w = n(m[1]); if (!out.h) out.h = n(m[2]); } }
+  if (!out.w) delete out.w; if (!out.h) delete out.h; if (!out.d) delete out.d; return out;
 }
-function itemSizeCm(it) { const p = parseDims(it?.dims), w = +it?.wcm || p.w || 0, h = +it?.hcm || p.h || 0; return { w, h }; }
+function itemSizeCm(it) { const p = parseDims(it?.dims), w = +it?.wcm || p.w || 0, h = +it?.hcm || p.h || 0, d = +it?.dcm || p.d || 0; return { w, h, d }; }
 
 async function aiFromShot(dataURL, onStatus) {
   const cats = R().catCats, h = dataURL.split(',');
@@ -77,7 +78,7 @@ function shotImport(dataURL, link) {
     close(); V.tab = 'catalog'; render();
     const cat = R().catCats.includes(d.category) ? d.category : (R().catCats.includes('אביזרים ודקורציה') ? 'אביזרים ודקורציה' : '');
     setTimeout(() => itemForm(null, cat, subsOf(cat).includes(d.subcategory) ? d.subcategory : '', { img: crop, link: link || '', name: d.name || '', price: d.price || '', supplier: d.brand || '', model: d.model || '', dims: d.dims || '', color: d.color || '',
-      note: [d.material, d.note].filter(Boolean).join(' · '), wcm: +d.width_cm || '', hcm: +d.height_cm || '', shot: true }), 150);
+      note: [d.material, d.note].filter(Boolean).join(' · '), wcm: +d.width_cm || '', hcm: +d.height_cm || '', dcm: +d.depth_cm || '', shot: true }), 150);
   };
   img.onload = async () => { fit(); im0 = await loadImg(dataURL); try { box = await guessShotBox(im0); draw(); } catch {} if ((S.settings.apiKey || '').trim()) runAI(); };
   if (img.complete && img.naturalWidth) img.onload();

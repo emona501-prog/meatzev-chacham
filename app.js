@@ -2,7 +2,7 @@
 // מעצב חכם — אפליקציית סקיצות לעיצוב פנים והום סטיילינג
 // חי אפליקציות
 // =====================================================================
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.6.2';
 const DEFAULT_MODEL = 'gemini-2.5-flash-image';
 // רמות איכות להדמיה — לכל רמה רשימת מודלים לפי סדר (אם גוגל מחליפה שם, עוברים לבא / למה שגוגל ממליצה)
 const TIERS = {
@@ -942,6 +942,8 @@ function tryAtHome(startIds = []) {
     #tryv .stk .hd{position:absolute;width:30px;height:30px;border-radius:50%;background:#e2a26f;color:#fff;display:none;align-items:center;justify-content:center;font-size:16px;bottom:-22px;left:-22px;box-shadow:0 1px 4px #0008}
     #tryv .stk.sel .hd{display:flex}
     #tryv .start{display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:20px;text-align:center}
+    #tryv .stk.nofit{outline:3px solid #e53935;outline-offset:4px}
+    #tryv .stk.nofit::after{content:'⛔ לא נכנס';position:absolute;bottom:-26px;left:50%;transform:translateX(-50%);background:#e53935;color:#fff;font-size:11px;font-weight:700;padding:1px 7px;border-radius:8px;white-space:nowrap}
     #tryv .stk .rul{position:absolute;inset:0;display:none;pointer-events:none}
     #tryv .stk.sel.cal .rul{display:block}
     #tryv .stk .rul i{position:absolute;background-color:rgba(20,17,15,.78);background-image:linear-gradient(90deg,#e2a26f 1px,transparent 1px);border-radius:3px}
@@ -956,7 +958,7 @@ function tryAtHome(startIds = []) {
     #tryv input[type=range]{width:110px}
   </style>
   <div class="tb"><button class="btn sm" id="tX">✕</button><b style="flex:1">📸 לנסות אצלי</b>
-    <button class="btn sec sm" id="tUndo" title="פעולה אחורה" disabled>↶</button><button class="btn sec sm" id="tRedo" title="פעולה קדימה" disabled>↷</button><button class="btn sec sm" id="tNew">🖼️ תמונה אחרת</button><button class="btn sec sm" id="tCal">📏 מידה אמיתית</button><button class="btn sec sm" id="tSave">💾 שמירה</button><button class="btn sm" id="tAI">✨ ריאליסטי</button></div>
+    <button class="btn sec sm" id="tUndo" title="פעולה אחורה" disabled>↶</button><button class="btn sec sm" id="tRedo" title="פעולה קדימה" disabled>↷</button><button class="btn sec sm" id="tNew">🖼️ תמונה אחרת</button><button class="btn sec sm" id="tSpace">📐 מידות המקום</button><button class="btn sec sm" id="tCal">📏 מידה אמיתית</button><button class="btn sec sm" id="tSave">💾 שמירה</button><button class="btn sm" id="tAI">✨ ריאליסטי</button></div>
   <div class="main"><div class="stage" id="tStage"><div class="start" id="tStart">
       <div style="font-size:44px">🛋️📸</div><div style="max-width:300px;color:#ddd">מצלמים את השולחן, הפינה או המדף — ואז בוחרים מוצרים מהסרגל בצד ומניחים אותם על התמונה.</div>
       <button class="btn" id="tCam">📷 מצלמה חיה</button><button class="btn sec" id="tShot">📸 לצלם תמונה</button><button class="btn sec" id="tGal">🖼️ תמונה מהגלריה</button></div></div>
@@ -973,26 +975,54 @@ function tryAtHome(startIds = []) {
   const realW = (t) => { const sz = itemSizeCm(t.it); let w = sz.w; if (sz.h && t.part == null) { const i = t.el.querySelector('img'), asp = i.naturalHeight ? i.naturalWidth / i.naturalHeight : 0, wh = sz.h * asp; if (asp && (!w || (sz.h > w && Math.abs(wh - w) / w > 0.25))) w = wh; } /* בחפץ גבוה סומכים על הגובה — הוא המידה שנראית בתמונה */ return w ? w * (t.pr || 1) : 0; };
   const applyReal = (t) => { const w = realW(t); if (sceneW && w) { t.w = Math.max(.01, Math.min(1.5, w / sceneW)); t.lock = true; return true; } return false; };
   const lockLabel = () => { const b = ov.querySelector('#tLock'); if (!b) return; if (!sel) return; b.textContent = !sceneW ? '📏 גודל אמיתי' : sel.lock ? '🔒 נעול בגודל אמיתי' : '🔓 גודל חופשי'; b.classList.toggle('sec', !(sceneW && sel.lock)); };
-  function startCal() {
+  // 📐 מידות המקום שצולם (ס"מ): לפיהן בודקים אם מוצר בכלל נכנס, ולפי הרוחב מכיילים את הגודל האמיתי
+  let space = null;
+  const spaceLabel = () => { ov.querySelector('#tSpace').textContent = space && (space.w || space.d || space.h) ? `📐 ${[space.w, space.d, space.h].map(v => v || '—').join('×')}` : '📐 מידות המקום'; };
+  function askSpace(first) {
+    if (!wrap) return toast('קודם מצלמים או בוחרים תמונה של המקום');
+    modal('📐 מה מידות המקום?', `<div class="muted">המקום שבו יעמדו המוצרים: קיר, נישה, פינה, שולחן או כל החדר. לפי המידות האלה המערכת תתריע מיד אם מוצר לא נכנס.</div>
+      <div class="grid2"><div><label>רוחב (ס"מ)</label><input id="spW" type="number" inputmode="decimal" value="${space?.w || ''}" placeholder="למשל 320"></div><div><label>עומק / אורך (ס"מ)</label><input id="spD" type="number" inputmode="decimal" value="${space?.d || ''}" placeholder="למשל 400"></div>
+        <div><label>גובה (ס"מ)</label><input id="spH" type="number" inputmode="decimal" value="${space?.h || ''}" placeholder="למשל 270"></div></div>
+      <button class="btn full" id="spOk" style="margin-top:12px">המשך</button><button class="btn sec full" id="spNo" style="margin-top:6px">${first ? 'דילוג — בלי בדיקת מידות' : 'ביטול'}</button>`, (bx, cl) => {
+      $('#spNo', bx).onclick = cl;
+      $('#spOk', bx).onclick = () => { const w = +$('#spW', bx).value || 0, d = +$('#spD', bx).value || 0, h = +$('#spH', bx).value || 0; if (!(w || d || h)) return toast('מקלידים לפחות מידה אחת');
+        space = { w, d, h }; spaceLabel(); cl(); recheckFit();
+        if (w && !stream && (!sceneW || !first)) startCal(w, 'רוחב'); else if (h && !w && !stream && !sceneW) startCal(h, 'גובה'); else toast('המידות נשמרו — מוצר שלא נכנס יסומן מיד', 3500); }; });
+  }
+  ov.querySelector('#tSpace').onclick = () => askSpace(false);
+  function fitProblems(it, pr) { // למה המוצר לא נכנס במקום (ריק = נכנס / אין מספיק נתונים)
+    if (!space) return []; const z = itemSizeCm(it), out = [], w = z.w * (pr || 1);
+    if (space.w && w > space.w) out.push(`רוחב המוצר ${Math.round(w)} ס"מ — רוחב המקום רק ${space.w} ס"מ`);
+    if (space.h && z.h > space.h) out.push(`גובה המוצר ${Math.round(z.h)} ס"מ — גובה המקום רק ${space.h} ס"מ`);
+    if (space.d && z.d > space.d) out.push(`עומק המוצר ${Math.round(z.d)} ס"מ — עומק המקום רק ${space.d} ס"מ`);
+    if (space.w && space.d && w > space.d && z.d > space.w && !out.length) out.push('המוצר לא נכנס גם אם מסובבים אותו');
+    return out; }
+  function recheckFit() { stks.forEach(t => { const bad = fitProblems(t.it, t.pr).length > 0; t.el.classList.toggle('nofit', bad); }); }
+  const confirmFit = (it, pr) => new Promise(res => { const pb = fitProblems(it, pr); if (!pb.length) return res(true);
+    modal('⛔ זה לא ייכנס לך לפה', `<div class="muted" style="margin-bottom:6px">${esc(it.name)}</div>${pb.map(t => `<div class="rule red"><span class="dot red"></span><div>${esc(t)}</div></div>`).join('')}
+      <button class="btn full" id="ffNo" style="margin-top:10px">הבנתי — לא להניח</button><button class="btn sec full" id="ffYes" style="margin-top:6px">להניח בכל זאת (רק לראות איך זה נראה)</button>`, (bx, cl) => { let done = false; const fin = (v) => { if (done) return; done = true; cl(); res(v); };
+      $('#ffNo', bx).onclick = () => fin(false); $('#ffYes', bx).onclick = () => fin(true); const xb = bx.querySelector('.top button'); if (xb) xb.addEventListener('click', () => fin(false)); }); });
+  function startCal(preset, what) {
     if (!wrap) return toast('קודם מצלמים או בוחרים תמונה של המקום'); if (stream) return toast('קודם מקפיאים את התמונה (⏸ הקפאה) ואז מכיילים');
-    calMode = true; selectStk(null); const m = document.createElement('div'); m.className = 'calmsg'; m.innerHTML = 'גוררים קו על משהו בתמונה שיודעים את האורך שלו<br><span style="font-size:11px;opacity:.8">למשל רוחב השולחן, גובה הדלת, מרצפת — כמה שיותר קרוב למקום שבו יעמוד המוצר</span>'; stage.appendChild(m);
+    calMode = true; selectStk(null); const m = document.createElement('div'); m.className = 'calmsg'; m.innerHTML = preset ? `עכשיו גוררים קו על ה${what} שהקלדתם (${preset} ס"מ) — מקצה לקצה<br><span style="font-size:11px;opacity:.8">כך המוצרים יופיעו בגודל האמיתי שלהם · <u id="calSkip">דילוג</u></span>` : 'גוררים קו על משהו בתמונה שיודעים את האורך שלו<br><span style="font-size:11px;opacity:.8">למשל רוחב השולחן, גובה הדלת, מרצפת — כמה שיותר קרוב למקום שבו יעמוד המוצר</span>'; stage.appendChild(m);
     const ln = document.createElement('div'); ln.className = 'calln'; wrap.appendChild(ln); let a = null;
+    const sk = m.querySelector('#calSkip'); if (sk) sk.onclick = () => end();
+    const setScene = (cm, frac) => { sceneW = cm / frac; end(); let n = 0; stks.forEach(t => { if (applyReal(t)) n++; place(t); }); ov.querySelector('#tCal').textContent = '📏 מכויל ✓'; record();
+      toast(n ? `כויל · ${n} מוצרים הועברו לגודל האמיתי שלהם` : 'כויל · מוצרים עם מידות יונחו מעכשיו בגודל האמיתי', 4000); };
     const pos = (e) => { const r = wrap.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const dn = (e) => { e.preventDefault(); e.stopPropagation(); a = pos(e); wrap.setPointerCapture(e.pointerId); ln.style.width = '0px'; };
     const mv = (e) => { if (!a) return; const b = pos(e); ln.style.left = a.x + 'px'; ln.style.top = a.y + 'px'; ln.style.width = Math.hypot(b.x - a.x, b.y - a.y) + 'px'; ln.style.transform = `rotate(${Math.atan2(b.y - a.y, b.x - a.x)}rad)`; };
     const end = () => { calMode = false; m.remove(); ln.remove(); wrap.removeEventListener('pointerdown', dn, true); wrap.removeEventListener('pointermove', mv, true); wrap.removeEventListener('pointerup', upc, true); };
-    const upc = (e) => { if (!a) return; const b = pos(e), L = Math.hypot(b.x - a.x, b.y - a.y), frac = L / wrap.clientWidth; a = null; if (L < 25) return;
+    const upc = (e) => { if (!a) return; const b = pos(e), L = Math.hypot(b.x - a.x, b.y - a.y), frac = L / wrap.clientWidth; a = null; if (L < 25) return; if (preset) return setScene(preset, frac);
       modal('📏 מה האורך האמיתי של הקו?', `<div class="muted">מקלידים בס"מ את האורך של מה שסימנתם.</div><input id="clV" type="number" inputmode="decimal" placeholder='למשל 160' style="font-size:20px;text-align:center;margin-top:8px">
         <div class="muted" style="font-size:12px;margin-top:6px">הגודל מדויק בעומק שבו מדדתם. מוצר שיעמוד רחוק יותר או קרוב יותר למצלמה ייראה בפועל קצת קטן או גדול יותר.</div>
         <button class="btn full" id="clOk" style="margin-top:10px">אישור</button><button class="btn sec full" id="clNo" style="margin-top:6px">ביטול</button>`, (bx, cl) => {
         setTimeout(() => $('#clV', bx).focus(), 100); $('#clNo', bx).onclick = () => { cl(); end(); };
-        $('#clOk', bx).onclick = () => { const cm = +$('#clV', bx).value; if (!(cm > 0)) return toast('מקלידים אורך בס"מ'); sceneW = cm / frac; cl(); end();
-          let n = 0; stks.forEach(t => { if (applyReal(t)) n++; place(t); }); ov.querySelector('#tCal').textContent = '📏 מכויל ✓'; record();
-          toast(n ? `כויל · ${n} מוצרים הועברו לגודל האמיתי שלהם` : 'כויל · מוצרים עם מידות יונחו מעכשיו בגודל האמיתי', 4000); }; });
+        $('#clOk', bx).onclick = () => { const cm = +$('#clV', bx).value; if (!(cm > 0)) return toast('מקלידים אורך בס"מ'); cl(); setScene(cm, frac); }; });
     };
     wrap.addEventListener('pointerdown', dn, true); wrap.addEventListener('pointermove', mv, true); wrap.addEventListener('pointerup', upc, true);
   }
-  ov.querySelector('#tCal').onclick = startCal;
+  ov.querySelector('#tCal').onclick = () => startCal();
   const close = () => { stream?.getTracks().forEach(t => t.stop()); ov.remove(); document.body.style.overflow = ''; };
   ov.querySelector('#tX').onclick = close;
   // ---- רקע ----
@@ -1010,6 +1040,7 @@ function tryAtHome(startIds = []) {
     stream?.getTracks().forEach(t => t.stop()); stream = null;
     const im = await loadImg(src); natW = im.width; natH = im.height; const el = document.createElement('img'); el.className = 'bg'; el.src = src; setupWrap(el);
     if (sceneW) { sceneW = 0; stks.forEach(t => { t.lock = false; }); ov.querySelector('#tCal').textContent = '📏 מידה אמיתית'; } // תמונה חדשה = כיול חדש
+    space = null; spaceLabel(); setTimeout(() => askSpace(true), 350); // מיד אחרי הצילום: מה מידות המקום?
     ov.querySelector('#tNew').textContent = '🖼️ תמונה אחרת';
   }
   async function useCam() {
@@ -1065,7 +1096,7 @@ function tryAtHome(startIds = []) {
     if (!cut) return null;
     const el = document.createElement('div'); el.className = 'stk'; el.innerHTML = `<img src="${cut}"><div class="rul"><i class="rt"></i><i class="rs"></i><b class="lt"></b><b class="ls"></b></div><div class="hd">↘</div>`;
     const t = { id: it.id, it, el, x: .5, y: .55, w: .28, rot: 0, flip: false, light: 100, shadow: 55, ...state, el, it };
-    wrap.appendChild(el); stks.push(t); await new Promise(r => { const i = el.querySelector('img'); i.complete ? r() : i.onload = r; }); if (state.lock == null) applyReal(t); place(t); bindStk(t); return t;
+    wrap.appendChild(el); stks.push(t); await new Promise(r => { const i = el.querySelector('img'); i.complete ? r() : i.onload = r; }); if (state.lock == null) applyReal(t); el.classList.toggle('nofit', fitProblems(it, t.pr).length > 0); place(t); bindStk(t); return t;
   }
   async function restore(sn) {
     stks.splice(0).forEach(t => t.el.remove()); selectStk(null);
@@ -1077,6 +1108,7 @@ function tryAtHome(startIds = []) {
   async function addStk(it, from) {
     if (!wrap) { toast('קודם מצלמים או בוחרים תמונה של המקום'); return; }
     if (hi < 0) record(); // מצב התחלתי (ריק)
+    if (!from && !(await confirmFit(it))) return;
     if (!from) { // סט של כמה פריטים בתמונה אחת → בוחרים הכל או חלק, וכל פריט נפרד
       const parts = await itemParts(it);
       if (parts.length >= 2) {
@@ -1112,7 +1144,7 @@ function tryAtHome(startIds = []) {
   sbar.querySelectorAll('[data-s]').forEach(b => b.onclick = () => {
     if (!sel) return; const a = b.dataset.s;
     if (a === 'lock') { const t = sel;
-      if (!sceneW) return startCal();
+      if (!sceneW) return space?.w ? startCal(space.w, 'רוחב') : startCal();
       if (t.lock) { t.lock = false; place(t); lockLabel(); record(); return toast('הנעילה שוחררה — אפשר להגדיל ולהקטין. לוח המידות מראה את הגודל בס"מ.', 4000); }
       if (applyReal(t)) { place(t); lockLabel(); record(); return toast('חזר לגודל האמיתי וננעל'); }
       return modal('📏 מה הרוחב האמיתי של המוצר?', `<div class="muted">למוצר "${esc(t.it.name)}" אין מידות. מקלידים את הרוחב שלו (ס"מ) כפי שהוא נראה בתמונה — זה יישמר במוצר.</div><input id="rwV" type="number" inputmode="decimal" style="font-size:20px;text-align:center;margin-top:8px"><button class="btn full" id="rwOk" style="margin-top:10px">שמירה</button>`, (bx, cl) => {
@@ -2124,8 +2156,9 @@ function itemForm(it, defCat, defSub, pre) {
       <div><label>תת-קטגוריה</label><select id="isub"></select></div></div>
     <div class="grid2"><div><label>קוד יצרן / דגם</label><input id="im" value="${esc(it?.model || '')}" dir="ltr" placeholder="CAL-60120"></div>
       <div><label>ספק / מותג</label><input id="is" value="${esc(it?.supplier || '')}"></div></div>
-    <div class="grid2"><div><label>רוחב בתמונה (ס"מ)</label><input id="iwc" type="number" inputmode="decimal" value="${it?.wcm || pre?.wcm || ''}" placeholder="למשל 24"></div><div><label>גובה בתמונה (ס"מ)</label><input id="ihc" type="number" inputmode="decimal" value="${it?.hcm || pre?.hcm || ''}" placeholder="למשל 60"></div></div>
-    <div class="muted" style="font-size:12px;margin-top:2px">המידות האלה מאפשרות להניח את המוצר ב"📸 לנסות אצלי" בגודל האמיתי שלו.</div>
+    <div class="grid2"><div><label>רוחב בתמונה (ס"מ)</label><input id="iwc" type="number" inputmode="decimal" value="${it?.wcm || pre?.wcm || ''}" placeholder="למשל 24"></div><div><label>גובה בתמונה (ס"מ)</label><input id="ihc" type="number" inputmode="decimal" value="${it?.hcm || pre?.hcm || ''}" placeholder="למשל 60"></div>
+      <div><label>עומק (ס"מ)</label><input id="idc" type="number" inputmode="decimal" value="${it?.dcm || pre?.dcm || ''}" placeholder="למשל 40"></div></div>
+    <div class="muted" style="font-size:12px;margin-top:2px">המידות האלה מאפשרות להניח את המוצר ב"📸 לנסות אצלי" בגודל האמיתי שלו, ולבדוק אם הוא בכלל נכנס במקום.</div>
     <div class="grid2"><div><label>מידות (כמו שכתוב)</label><input id="id" value="${esc(it?.dims || pre?.dims || '')}" placeholder="60×120 ס&quot;מ"></div>
       <div><label>צבע / גימור</label><input id="ico" value="${esc(it?.color || '')}" placeholder="אפור מט"></div></div>
     <div class="grid2"><div><label>מחיר</label><input id="ipr" value="${esc(it?.price || pre?.price || '')}" placeholder='120 ₪ למ"ר'></div>
@@ -2172,7 +2205,7 @@ function itemForm(it, defCat, defSub, pre) {
     };
     let newHash = '';
     if (pre) for (const [id, k] of [['#is', 'supplier'], ['#im', 'model'], ['#ico', 'color'], ['#ino', 'note']]) if (pre[k] && !$(id, b).value) $(id, b).value = pre[k];
-    { const fill = () => { const p = parseDims($('#id', b).value); if (p.w && !$('#iwc', b).value) $('#iwc', b).value = p.w; if (p.h && !$('#ihc', b).value) $('#ihc', b).value = p.h; }; $('#id', b).onchange = fill; fill(); }
+    { const fill = () => { const p = parseDims($('#id', b).value); if (p.w && !$('#iwc', b).value) $('#iwc', b).value = p.w; if (p.h && !$('#ihc', b).value) $('#ihc', b).value = p.h; if (p.d && !$('#idc', b).value) $('#idc', b).value = p.d; }; $('#id', b).onchange = fill; fill(); }
     if (pre?.img) { newImg = pre.img; newHash = await imgHash(pre.img); mainSrc = pre.img; refreshViews(); $('#aiId', b).style.display = ''; }
     const lnkUpd = () => { const v = $('#il', b).value.trim(), ok = /^https?:\/\//.test(v); $('#lnkOpen', b).style.display = ok ? '' : 'none'; $('#lnkAI', b).style.display = ok ? '' : 'none'; if (ok) $('#lnkOpen', b).href = v; };
     $('#il', b).oninput = lnkUpd; lnkUpd();
@@ -2220,7 +2253,7 @@ function itemForm(it, defCat, defSub, pre) {
     };
     const doSave = async () => {
       const name = $('#in', b).value.trim(); if (!name) return toast('צריך שם למוצר');
-      const d = { review: false, reviewWhy: [], pending: false, name, cat: $('#ic', b).value, sub: $('#isub', b).value, model: $('#im', b).value.trim(), supplier: $('#is', b).value.trim(), dims: $('#id', b).value.trim(), wcm: +$('#iwc', b).value || 0, hcm: +$('#ihc', b).value || 0, color: $('#ico', b).value.trim(), price: $('#ipr', b).value.trim(), link: $('#il', b).value.trim(), note: $('#ino', b).value.trim(), updated: Date.now() };
+      const d = { review: false, reviewWhy: [], pending: false, name, cat: $('#ic', b).value, sub: $('#isub', b).value, model: $('#im', b).value.trim(), supplier: $('#is', b).value.trim(), dims: $('#id', b).value.trim(), wcm: +$('#iwc', b).value || 0, hcm: +$('#ihc', b).value || 0, dcm: +$('#idc', b).value || 0, color: $('#ico', b).value.trim(), price: $('#ipr', b).value.trim(), link: $('#il', b).value.trim(), note: $('#ino', b).value.trim(), updated: Date.now() };
       if (newImg) { d.img = await putImg(newImg); d.ph = newHash || await imgHash(newImg); d.th = await makeThumb(newImg); d.cut = ''; d.cutTried = 0; }
       for (const a of newAngs) angIds.push(await putImg(a));
       d.angles = angIds; for (const r of removed) delImg(r);
