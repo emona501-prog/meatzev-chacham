@@ -2,7 +2,7 @@
 // מעצב חכם — אפליקציית סקיצות לעיצוב פנים והום סטיילינג
 // חי אפליקציות
 // =====================================================================
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const DEFAULT_MODEL = 'gemini-2.5-flash-image';
 // רמות איכות להדמיה — לכל רמה רשימת מודלים לפי סדר (אם גוגל מחליפה שם, עוברים לבא / למה שגוגל ממליצה)
 const TIERS = {
@@ -886,19 +886,27 @@ async function itemCutout(it) {
   const src = (await getImg(it.img)) || (await Sync.fetchImg(it.img)) || it.th; if (!src) return null;
   return cutoutWhite(src, it.img);
 }
-async function cutoutWhite(src, key) { // מסיר רקע לבן מהקצוות פנימה (המוצר עצמו נשמר גם אם יש בו לבן)
+async function cutoutWhite(src, key) { // מסיר את הרקע מהקצוות פנימה (המוצר נשמר גם אם יש בו לבן), ומנקה שאריות קטנות שנשארו מסביב
   if (key && CUT_CACHE[key]) return CUT_CACHE[key];
   const im = await loadImg(src), sc = Math.min(1, 900 / Math.max(im.width, im.height));
   const W = Math.round(im.width * sc), H = Math.round(im.height * sc), c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d'); x.drawImage(im, 0, 0, W, H); const d = x.getImageData(0, 0, W, H), p = d.data;
-  const bgish = (i) => { const r = p[i], g = p[i + 1], b = p[i + 2]; return Math.min(r, g, b) > 228 && Math.max(r, g, b) - Math.min(r, g, b) < 22; };
+  // צבע הרקע = החציון של פיקסלי המסגרת (לבן, אפור בהיר, קרם…). רק רקע בהיר ואחיד מוסר
+  const bs = [[], [], []]; for (let i = 0; i < W; i += 2) for (const yy of [0, H - 1]) for (let q = 0; q < 3; q++) bs[q].push(p[(yy * W + i) * 4 + q]); for (let j = 0; j < H; j += 2) for (const xx of [0, W - 1]) for (let q = 0; q < 3; q++) bs[q].push(p[(j * W + xx) * 4 + q]);
+  const med = (a) => a.sort((m, n) => m - n)[a.length >> 1], BG = bs.map(med), light = Math.min(...BG) > 170, tol = 26;
+  const bgish = (i) => light ? (Math.abs(p[i] - BG[0]) < tol && Math.abs(p[i + 1] - BG[1]) < tol && Math.abs(p[i + 2] - BG[2]) < tol) || (Math.min(p[i], p[i + 1], p[i + 2]) > 228 && Math.max(p[i], p[i + 1], p[i + 2]) - Math.min(p[i], p[i + 1], p[i + 2]) < 22) : false;
   const seen = new Uint8Array(W * H), st = [];
   for (let i = 0; i < W; i++) st.push(i, (H - 1) * W + i); for (let j = 0; j < H; j++) st.push(j * W, j * W + W - 1);
   while (st.length) { const k = st.pop(); if (seen[k]) continue; seen[k] = 1; if (!bgish(k * 4)) { seen[k] = 2; continue; } p[k * 4 + 3] = 0; const xx = k % W, yy = (k / W) | 0;
     if (xx > 0) st.push(k - 1); if (xx < W - 1) st.push(k + 1); if (yy > 0) st.push(k - W); if (yy < H - 1) st.push(k + W); }
-  for (let k = 0; k < W * H; k++) if (seen[k] === 2) { // קצה: מפרידים את הלבן מהצבע (בלי "הילה" לבנה)
-    const i = k * 4, mn = Math.min(p[i], p[i + 1], p[i + 2]), a = Math.min(1, Math.max(0.15, (255 - mn) / 255 * 1.6));
-    if (a < 1) { for (let c = 0; c < 3; c++) p[i + c] = Math.max(0, Math.min(255, (p[i + c] - (1 - a) * 255) / a)); p[i + 3] = Math.round(255 * a); } }
+  for (let k = 0; k < W * H; k++) if (seen[k] === 2) { // קצה: מפרידים את צבע הרקע מצבע המוצר (בלי "הילה")
+    const i = k * 4, dist = Math.max(Math.abs(p[i] - BG[0]), Math.abs(p[i + 1] - BG[1]), Math.abs(p[i + 2] - BG[2])), a = Math.min(1, Math.max(0.15, dist / 255 * 1.6 + (light ? 0 : 1)));
+    if (a < 1) { for (let q = 0; q < 3; q++) p[i + q] = Math.max(0, Math.min(255, (p[i + q] - (1 - a) * BG[q]) / a)); p[i + 3] = Math.round(255 * a); } }
+  // שאריות: חלקים קטנים ומנותקים (טקסט, תווית מחיר, קו) נמחקים — נשארים רק החלקים המשמעותיים של המוצר
+  { const lab = new Int32Array(W * H), sizes = [0]; let n = 0;
+    for (let k = 0; k < W * H; k++) { if (p[k * 4 + 3] < 40 || lab[k]) continue; n++; let cnt = 0; const q = [k]; lab[k] = n; while (q.length) { const v = q.pop(); cnt++; const xx = v % W, yy = (v / W) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const nx = xx + dx, ny = yy + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const u = ny * W + nx; if (!lab[u] && p[u * 4 + 3] >= 40) { lab[u] = n; q.push(u); } } } sizes.push(cnt); }
+    const big = Math.max(...sizes), min = Math.max(30, big * 0.1); if (n > 1) for (let k = 0; k < W * H; k++) if (lab[k] ? sizes[lab[k]] < min : p[k * 4 + 3] > 0) p[k * 4 + 3] = 0; }
   x.putImageData(d, 0, 0);
   // חיתוך לגבולות המוצר
   let x0 = W, y0 = H, x1 = 0, y1 = 0; for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) if (p[(yy * W + xx) * 4 + 3] > 20) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
@@ -928,22 +936,57 @@ function tryAtHome(startIds = []) {
     #tryv .stk .hd{position:absolute;width:30px;height:30px;border-radius:50%;background:#e2a26f;color:#fff;display:none;align-items:center;justify-content:center;font-size:16px;bottom:-22px;left:-22px;box-shadow:0 1px 4px #0008}
     #tryv .stk.sel .hd{display:flex}
     #tryv .start{display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:20px;text-align:center}
+    #tryv .stk .rul{position:absolute;inset:0;display:none;pointer-events:none}
+    #tryv .stk.sel.cal .rul{display:block}
+    #tryv .stk .rul i{position:absolute;background-color:rgba(20,17,15,.78);background-image:linear-gradient(90deg,#e2a26f 1px,transparent 1px);border-radius:3px}
+    #tryv .stk .rul .rt{left:0;right:0;top:-22px;height:14px}
+    #tryv .stk .rul .rs{top:0;bottom:0;right:-22px;width:14px;background-image:linear-gradient(0deg,#e2a26f 1px,transparent 1px)}
+    #tryv .stk .rul b{position:absolute;font-size:11px;font-weight:700;color:#fff;background:#b5734e;padding:1px 6px;border-radius:8px;white-space:nowrap;direction:rtl}
+    #tryv .stk .rul .lt{top:-42px;left:50%;transform:translateX(-50%)}
+    #tryv .stk .rul .ls{right:-26px;top:50%;transform:translate(50%,-50%) rotate(90deg)}
+    #tryv .calmsg{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:rgba(20,17,15,.85);color:#fff;padding:8px 12px;border-radius:12px;font-size:13px;z-index:5;text-align:center;max-width:90%}
+    #tryv .calln{position:absolute;height:3px;background:#e2a26f;transform-origin:0 50%;z-index:4;pointer-events:none;box-shadow:0 0 0 1px #0006}
     #tryv .sbar{display:none;gap:6px;padding:6px 8px;flex-wrap:wrap;justify-content:center;background:#221c18}
     #tryv input[type=range]{width:110px}
   </style>
   <div class="tb"><button class="btn sm" id="tX">✕</button><b style="flex:1">📸 לנסות אצלי</b>
-    <button class="btn sec sm" id="tUndo" title="פעולה אחורה" disabled>↶</button><button class="btn sec sm" id="tRedo" title="פעולה קדימה" disabled>↷</button><button class="btn sec sm" id="tNew">🖼️ תמונה אחרת</button><button class="btn sec sm" id="tSave">💾 שמירה</button><button class="btn sm" id="tAI">✨ ריאליסטי</button></div>
+    <button class="btn sec sm" id="tUndo" title="פעולה אחורה" disabled>↶</button><button class="btn sec sm" id="tRedo" title="פעולה קדימה" disabled>↷</button><button class="btn sec sm" id="tNew">🖼️ תמונה אחרת</button><button class="btn sec sm" id="tCal">📏 מידה אמיתית</button><button class="btn sec sm" id="tSave">💾 שמירה</button><button class="btn sm" id="tAI">✨ ריאליסטי</button></div>
   <div class="main"><div class="stage" id="tStage"><div class="start" id="tStart">
       <div style="font-size:44px">🛋️📸</div><div style="max-width:300px;color:#ddd">מצלמים את השולחן, הפינה או המדף — ואז בוחרים מוצרים מהסרגל בצד ומניחים אותם על התמונה.</div>
       <button class="btn" id="tCam">📷 מצלמה חיה</button><button class="btn sec" id="tShot">📸 לצלם תמונה</button><button class="btn sec" id="tGal">🖼️ תמונה מהגלריה</button></div></div>
     <div class="rail" id="tRail"></div></div>
-  <div class="sbar" id="tSbar"><div id="tColors" style="width:100%;display:none;justify-content:center;gap:8px;align-items:center"></div><button class="btn sec sm" data-s="flip">↔️ היפוך</button><button class="btn sec sm" data-s="front">⬆️ קדימה</button><button class="btn sec sm" data-s="dup">⧉ עוד אחד</button>
+  <div class="sbar" id="tSbar"><div id="tColors" style="width:100%;display:none;justify-content:center;gap:8px;align-items:center"></div><button class="btn sec sm" data-s="lock" id="tLock">📏 גודל אמיתי</button><button class="btn sec sm" data-s="flip">↔️ היפוך</button><button class="btn sec sm" data-s="front">⬆️ קדימה</button><button class="btn sec sm" data-s="dup">⧉ עוד אחד</button>
     <label style="display:flex;align-items:center;gap:4px;font-size:12px">☀️<input type="range" id="tLight" min="55" max="135" value="100"></label>
     <label style="display:flex;align-items:center;gap:4px;font-size:12px">🌑<input type="range" id="tShadow" min="0" max="100" value="55"></label>
     <button class="btn danger sm" data-s="del" style="padding:7px 12px">🗑️ הסרה</button></div>`;
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
   const stage = ov.querySelector('#tStage'), rail = ov.querySelector('#tRail'), sbar = ov.querySelector('#tSbar');
   let wrap = null, bgEl = null, stream = null, natW = 0, natH = 0, sel = null; const stks = [];
+  // 📏 גודל אמיתי: sceneW = כמה ס"מ במציאות תופס רוחב התמונה, בעומק שבו מדדנו (נקבע בכיול)
+  let sceneW = 0, calMode = false;
+  const realW = (t) => { const sz = itemSizeCm(t.it); let w = sz.w; if (sz.h && t.part == null) { const i = t.el.querySelector('img'), asp = i.naturalHeight ? i.naturalWidth / i.naturalHeight : 0, wh = sz.h * asp; if (asp && (!w || (sz.h > w && Math.abs(wh - w) / w > 0.25))) w = wh; } /* בחפץ גבוה סומכים על הגובה — הוא המידה שנראית בתמונה */ return w ? w * (t.pr || 1) : 0; };
+  const applyReal = (t) => { const w = realW(t); if (sceneW && w) { t.w = Math.max(.01, Math.min(1.5, w / sceneW)); t.lock = true; return true; } return false; };
+  const lockLabel = () => { const b = ov.querySelector('#tLock'); if (!b) return; if (!sel) return; b.textContent = !sceneW ? '📏 גודל אמיתי' : sel.lock ? '🔒 נעול בגודל אמיתי' : '🔓 גודל חופשי'; b.classList.toggle('sec', !(sceneW && sel.lock)); };
+  function startCal() {
+    if (!wrap) return toast('קודם מצלמים או בוחרים תמונה של המקום'); if (stream) return toast('קודם מקפיאים את התמונה (⏸ הקפאה) ואז מכיילים');
+    calMode = true; selectStk(null); const m = document.createElement('div'); m.className = 'calmsg'; m.innerHTML = 'גוררים קו על משהו בתמונה שיודעים את האורך שלו<br><span style="font-size:11px;opacity:.8">למשל רוחב השולחן, גובה הדלת, מרצפת — כמה שיותר קרוב למקום שבו יעמוד המוצר</span>'; stage.appendChild(m);
+    const ln = document.createElement('div'); ln.className = 'calln'; wrap.appendChild(ln); let a = null;
+    const pos = (e) => { const r = wrap.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const dn = (e) => { e.preventDefault(); e.stopPropagation(); a = pos(e); wrap.setPointerCapture(e.pointerId); ln.style.width = '0px'; };
+    const mv = (e) => { if (!a) return; const b = pos(e); ln.style.left = a.x + 'px'; ln.style.top = a.y + 'px'; ln.style.width = Math.hypot(b.x - a.x, b.y - a.y) + 'px'; ln.style.transform = `rotate(${Math.atan2(b.y - a.y, b.x - a.x)}rad)`; };
+    const end = () => { calMode = false; m.remove(); ln.remove(); wrap.removeEventListener('pointerdown', dn, true); wrap.removeEventListener('pointermove', mv, true); wrap.removeEventListener('pointerup', upc, true); };
+    const upc = (e) => { if (!a) return; const b = pos(e), L = Math.hypot(b.x - a.x, b.y - a.y), frac = L / wrap.clientWidth; a = null; if (L < 25) return;
+      modal('📏 מה האורך האמיתי של הקו?', `<div class="muted">מקלידים בס"מ את האורך של מה שסימנתם.</div><input id="clV" type="number" inputmode="decimal" placeholder='למשל 160' style="font-size:20px;text-align:center;margin-top:8px">
+        <div class="muted" style="font-size:12px;margin-top:6px">הגודל מדויק בעומק שבו מדדתם. מוצר שיעמוד רחוק יותר או קרוב יותר למצלמה ייראה בפועל קצת קטן או גדול יותר.</div>
+        <button class="btn full" id="clOk" style="margin-top:10px">אישור</button><button class="btn sec full" id="clNo" style="margin-top:6px">ביטול</button>`, (bx, cl) => {
+        setTimeout(() => $('#clV', bx).focus(), 100); $('#clNo', bx).onclick = () => { cl(); end(); };
+        $('#clOk', bx).onclick = () => { const cm = +$('#clV', bx).value; if (!(cm > 0)) return toast('מקלידים אורך בס"מ'); sceneW = cm / frac; cl(); end();
+          let n = 0; stks.forEach(t => { if (applyReal(t)) n++; place(t); }); ov.querySelector('#tCal').textContent = '📏 מכויל ✓'; record();
+          toast(n ? `כויל · ${n} מוצרים הועברו לגודל האמיתי שלהם` : 'כויל · מוצרים עם מידות יונחו מעכשיו בגודל האמיתי', 4000); }; });
+    };
+    wrap.addEventListener('pointerdown', dn, true); wrap.addEventListener('pointermove', mv, true); wrap.addEventListener('pointerup', upc, true);
+  }
+  ov.querySelector('#tCal').onclick = startCal;
   const close = () => { stream?.getTracks().forEach(t => t.stop()); ov.remove(); document.body.style.overflow = ''; };
   ov.querySelector('#tX').onclick = close;
   // ---- רקע ----
@@ -960,6 +1003,7 @@ function tryAtHome(startIds = []) {
   async function useImage(src) {
     stream?.getTracks().forEach(t => t.stop()); stream = null;
     const im = await loadImg(src); natW = im.width; natH = im.height; const el = document.createElement('img'); el.className = 'bg'; el.src = src; setupWrap(el);
+    if (sceneW) { sceneW = 0; stks.forEach(t => { t.lock = false; }); ov.querySelector('#tCal').textContent = '📏 מידה אמיתית'; } // תמונה חדשה = כיול חדש
     ov.querySelector('#tNew').textContent = '🖼️ תמונה אחרת';
   }
   async function useCam() {
@@ -982,18 +1026,23 @@ function tryAtHome(startIds = []) {
     const W = wrap.clientWidth, H = wrap.clientHeight, w = t.w * W;
     t.el.style.width = w + 'px';
     t.el.style.transform = `translate(${t.x * W - w / 2}px, ${t.y * H - (t.el.offsetHeight || w) / 2}px) rotate(${t.rot}deg) scaleX(${t.flip ? -1 : 1})`;
+    // לוח מידות מסביב למוצר: רוחב וגובה בס"מ, עם שנתה כל 10 ס"מ
+    t.el.classList.toggle('cal', !!sceneW);
+    if (sceneW) { const cmW = t.w * sceneW, hpx = t.el.offsetHeight || w, cmH = cmW * hpx / w, px10 = w / cmW * 10, r = t.el.querySelector('.rul'), f = (v) => v >= 100 ? Math.round(v) : Math.round(v * 10) / 10;
+      r.querySelector('.rt').style.backgroundSize = px10 + 'px 100%'; r.querySelector('.rs').style.backgroundSize = '100% ' + px10 + 'px';
+      r.querySelector('.lt').textContent = `${f(cmW)} ס"מ${t.lock ? ' 🔒' : ''}`; r.querySelector('.ls').textContent = `${f(cmH)} ס"מ`; r.style.transform = t.flip ? 'scaleX(-1)' : ''; }
     const sh = t.shadow / 100;
     t.el.querySelector('img').style.filter = `brightness(${t.light / 100}) drop-shadow(${3 * sh}px ${10 * sh}px ${8 * sh + 2}px rgba(0,0,0,${0.15 + sh * 0.45}))`;
   }
   function selectStk(t) {
     sel = t; stks.forEach(x => x.el.classList.toggle('sel', x === t)); sbar.style.display = t ? 'flex' : 'none';
-    if (t) { ov.querySelector('#tLight').value = t.light; ov.querySelector('#tShadow').value = t.shadow; }
+    if (t) { ov.querySelector('#tLight').value = t.light; ov.querySelector('#tShadow').value = t.shadow; lockLabel(); }
     const tc = ov.querySelector('#tColors'), sib = t ? siblings(t.it) : [];
     if (t && sib.length > 1) {
       tc.style.display = 'flex'; tc.innerHTML = '<span style="font-size:12px">🎨 צבע:</span>' + sib.map(x => `<span class="cdot${x.id === t.id ? ' on' : ''}" data-cv="${x.id}" title="${esc(x.color || '')}" style="background:${dotColor(x)};width:26px;height:26px"></span>`).join('');
       tc.querySelectorAll('[data-cv]').forEach(dt => dt.onclick = async () => {
         const v = S.catalog.find(x => x.id === dt.dataset.cv); if (!v || v.id === t.id) return;
-        const idx = stks.indexOf(t), st = { part: t.part ?? null, x: t.x, y: t.y, w: t.w, rot: t.rot, flip: t.flip, light: t.light, shadow: t.shadow };
+        const idx = stks.indexOf(t), st = { part: t.part ?? null, pr: t.pr, x: t.x, y: t.y, w: t.w, rot: t.rot, flip: t.flip, light: t.light, shadow: t.shadow };
         const n = await mkStk(v, st); if (!n) return; stks.splice(stks.indexOf(n), 1); stks.splice(idx, 1, n); t.el.replaceWith(n.el); selectStk(n); record();
       });
     } else if (tc) tc.style.display = 'none';
@@ -1002,15 +1051,15 @@ function tryAtHome(startIds = []) {
   // ↶ ↷ היסטוריית פעולות — ללא הגבלה
   const cutSrc = {}, HIST = [], hb = () => { ov.querySelector('#tUndo').disabled = hi <= 0; ov.querySelector('#tRedo').disabled = hi >= HIST.length - 1; };
   let hi = -1;
-  const snapS = () => JSON.stringify(stks.map(t => ({ id: t.id, part: t.part ?? null, x: t.x, y: t.y, w: t.w, rot: t.rot, flip: t.flip, light: t.light, shadow: t.shadow })));
+  const snapS = () => JSON.stringify(stks.map(t => ({ id: t.id, part: t.part ?? null, pr: t.pr, lock: !!t.lock, x: t.x, y: t.y, w: t.w, rot: t.rot, flip: t.flip, light: t.light, shadow: t.shadow })));
   function record() { const sn = snapS(); if (HIST[hi] === sn) return; HIST.length = hi + 1; HIST.push(sn); hi = HIST.length - 1; hb(); }
   async function mkStk(it, state) {
     const ck = it.id + '#' + (state.part ?? ''); let cut = cutSrc[ck];
     if (!cut) { if (state.part != null) { const ps = await itemParts(it); cut = ps[state.part]?.url; } else cut = await itemCutout(it); cutSrc[ck] = cut; }
     if (!cut) return null;
-    const el = document.createElement('div'); el.className = 'stk'; el.innerHTML = `<img src="${cut}"><div class="hd">↘</div>`;
+    const el = document.createElement('div'); el.className = 'stk'; el.innerHTML = `<img src="${cut}"><div class="rul"><i class="rt"></i><i class="rs"></i><b class="lt"></b><b class="ls"></b></div><div class="hd">↘</div>`;
     const t = { id: it.id, it, el, x: .5, y: .55, w: .28, rot: 0, flip: false, light: 100, shadow: 55, ...state, el, it };
-    wrap.appendChild(el); stks.push(t); await new Promise(r => { const i = el.querySelector('img'); i.complete ? r() : i.onload = r; }); place(t); bindStk(t); return t;
+    wrap.appendChild(el); stks.push(t); await new Promise(r => { const i = el.querySelector('img'); i.complete ? r() : i.onload = r; }); if (state.lock == null) applyReal(t); place(t); bindStk(t); return t;
   }
   async function restore(sn) {
     stks.splice(0).forEach(t => t.el.remove()); selectStk(null);
@@ -1026,10 +1075,10 @@ function tryAtHome(startIds = []) {
       const parts = await itemParts(it);
       if (parts.length >= 2) {
         const ch = await choosePartsDialog(it, parts); if (ch === undefined) return;
-        if (ch) { const W0 = 0.42; let last = null; for (const pi of ch) { const p = parts[pi]; last = await mkStk(it, { part: pi, x: .5 + (p.cx - .5) * W0, y: .55 + (p.cy - .5) * W0 * 0.8, w: p.w * W0 }); } if (last) selectStk(last); record(); return; }
+        if (ch) { const W0 = 0.42; let last = null; for (const pi of ch) { const p = parts[pi]; last = await mkStk(it, { part: pi, pr: p.w, x: .5 + (p.cx - .5) * W0, y: .55 + (p.cy - .5) * W0 * 0.8, w: p.w * W0 }); } if (last) selectStk(last); record(); return; }
       }
     }
-    const t = await mkStk(it, from ? { part: from.part ?? null, x: Math.min(.9, from.x + .06), y: from.y, w: from.w, rot: from.rot, flip: from.flip, light: from.light, shadow: from.shadow } : {});
+    const t = await mkStk(it, from ? { part: from.part ?? null, pr: from.pr, lock: !!from.lock, x: Math.min(.9, from.x + .06), y: from.y, w: from.w, rot: from.rot, flip: from.flip, light: from.light, shadow: from.shadow } : {});
     if (!t) return toast('אין תמונה למוצר הזה');
     selectStk(t); record();
   }
@@ -1046,8 +1095,8 @@ function tryAtHome(startIds = []) {
     t.el.addEventListener('pointermove', e => {
       if (!pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const W = wrap.clientWidth, H = wrap.clientHeight;
-      if (g.handle) { const d = Math.hypot(e.clientX - g.cx, e.clientY - g.cy), a = Math.atan2(e.clientY - g.cy, e.clientX - g.cx); t.w = Math.max(.03, Math.min(1.5, g.w * d / g.d)); t.rot = g.rot + (a - g.ang) * 180 / Math.PI; }
-      else if (g.pinch && pts.size >= 2) { const [a, b] = [...pts.values()]; t.w = Math.max(.03, Math.min(1.5, g.w * Math.hypot(a.x - b.x, a.y - b.y) / g.d)); t.rot = g.rot + (Math.atan2(b.y - a.y, b.x - a.x) - g.ang) * 180 / Math.PI; }
+      if (g.handle) { const d = Math.hypot(e.clientX - g.cx, e.clientY - g.cy), a = Math.atan2(e.clientY - g.cy, e.clientX - g.cx); if (!t.lock) t.w = Math.max(.03, Math.min(1.5, g.w * d / g.d)); t.rot = g.rot + (a - g.ang) * 180 / Math.PI; }
+      else if (g.pinch && pts.size >= 2) { const [a, b] = [...pts.values()]; if (!t.lock) t.w = Math.max(.03, Math.min(1.5, g.w * Math.hypot(a.x - b.x, a.y - b.y) / g.d)); t.rot = g.rot + (Math.atan2(b.y - a.y, b.x - a.x) - g.ang) * 180 / Math.PI; }
       else if (!g.pinch) { t.x = g.tx + (e.clientX - g.x) / W; t.y = g.ty + (e.clientY - g.y) / H; }
       const near = Math.round(t.rot / 90) * 90; if (Math.abs(t.rot - near) < 3) t.rot = near; place(t); changedG = true;
     });
@@ -1056,6 +1105,13 @@ function tryAtHome(startIds = []) {
   }
   sbar.querySelectorAll('[data-s]').forEach(b => b.onclick = () => {
     if (!sel) return; const a = b.dataset.s;
+    if (a === 'lock') { const t = sel;
+      if (!sceneW) return startCal();
+      if (t.lock) { t.lock = false; place(t); lockLabel(); record(); return toast('הנעילה שוחררה — אפשר להגדיל ולהקטין. לוח המידות מראה את הגודל בס"מ.', 4000); }
+      if (applyReal(t)) { place(t); lockLabel(); record(); return toast('חזר לגודל האמיתי וננעל'); }
+      return modal('📏 מה הרוחב האמיתי של המוצר?', `<div class="muted">למוצר "${esc(t.it.name)}" אין מידות. מקלידים את הרוחב שלו (ס"מ) כפי שהוא נראה בתמונה — זה יישמר במוצר.</div><input id="rwV" type="number" inputmode="decimal" style="font-size:20px;text-align:center;margin-top:8px"><button class="btn full" id="rwOk" style="margin-top:10px">שמירה</button>`, (bx, cl) => {
+        $('#rwOk', bx).onclick = () => { const v = +$('#rwV', bx).value; if (!(v > 0)) return; t.it.wcm = v; t.it.updated = Date.now(); t.it.synced = false; Sync.pushItem(t.it); save(); cl(); stks.filter(x => x.id === t.id).forEach(x => { applyReal(x); place(x); }); lockLabel(); record(); }; });
+    }
     if (a === 'flip') { sel.flip = !sel.flip; place(sel); record(); }
     if (a === 'front') { wrap.appendChild(sel.el); stks.push(stks.splice(stks.indexOf(sel), 1)[0]); record(); }
     if (a === 'dup') addStk(sel.it, sel);
@@ -1763,6 +1819,7 @@ async function renderCatalog(app) {
     <div class="grid2" style="margin-bottom:12px">
       <button class="btn" id="bulk">📥 הוספת הרבה תמונות</button>
       <button class="btn sec" id="newI">+ מוצר עם פרטים</button></div>
+      <button class="btn full" id="newS" style="margin-top:6px">📱 מוצר מצילום מסך של אתר</button>
       <button class="btn sec full" id="newL" style="margin-top:6px">🔗 מוצר מאתר (קישור + תמונה)</button>
     ${cat ? '' : '<div class="muted" style="margin-bottom:10px">טיפ: בוחרים קודם קטגוריה, ואז כל התמונות שמוסיפים נכנסות אליה.</div>'}
     <div class="swatches" id="clist"></div>
@@ -1773,6 +1830,7 @@ async function renderCatalog(app) {
   if ($('#addSub')) $('#addSub').onclick = () => catForm(cat, true);
   $('#newI').onclick = () => itemForm(null, cat === '__review' ? '' : cat, sub);
   if ($('#newL')) $('#newL').onclick = linkItemDialog;
+  if ($('#newS')) $('#newS').onclick = shotPick;
   $('#bulk').onclick = () => bulkAdd(cat === '__review' ? '' : cat, sub);
   $('#sortIn').onclick = () => sortInbox();
   $('#selMode').onclick = () => { CSEL.clear(); stay({ selMode: !V.selMode }); };
@@ -2015,11 +2073,13 @@ async function urlToData(u) { // רוב האתרים חוסמים — מנסים
 const findUrl = (t) => (String(t || '').match(/https?:\/\/[^\s"'<>]+/) || [])[0] || '';
 // מה ששותף לאפליקציה (תמונה ו/או קישור) — מצטרף לטיוטה הפתוחה מ-15 הדקות האחרונות, כך שאפשר לשתף קודם את התמונה ואז את העמוד (או להפך)
 async function shareImport() {
-  let meta = {}, img = '';
-  try { const c = await caches.open('share-inbox'); const m = await c.match('meta'); if (m) meta = await m.json(); const im = await c.match('image'); if (im) { const bl = await im.blob(); img = await catalogImageData(new File([bl], 'shared', { type: bl.type || 'image/jpeg' })); } await caches.delete('share-inbox'); } catch {}
+  let meta = {}, img = '', big = '';
+  try { const c = await caches.open('share-inbox'); const m = await c.match('meta'); if (m) meta = await m.json(); const im = await c.match('image'); if (im) { const bl = await im.blob(), fl = new File([bl], 'shared', { type: bl.type || 'image/jpeg' }); img = await catalogImageData(fl);
+      const ii = await loadImg(img); if (ii.height > ii.width * 1.45) big = await compressImage(fl, 2200, 0.9); } /* תמונה גבוהה וצרה = צילום מסך של טלפון → מסך "מוצר מצילום מסך" */ await caches.delete('share-inbox'); } catch {}
   const link = meta.url || findUrl(meta.text) || findUrl(meta.title);
   const nm = (meta.title || '').replace(link, '').trim();
   if (!link && !img) return toast('לא התקבל קישור או תמונה מהשיתוף');
+  if (big) { V.tab = 'catalog'; render(); let d0 = null; try { d0 = await DB.get('shareDraft'); } catch {} return shotImport(big, link || (d0 && Date.now() - (d0.t || 0) < 15 * 60000 ? d0.link : '') || ''); }
   let d = null; try { d = await DB.get('shareDraft'); } catch {}
   if (!d || Date.now() - (d.t || 0) > 15 * 60000) d = {};
   d = { t: Date.now(), img: img || d.img || '', link: link || d.link || '', name: d.name || nm };
@@ -2058,7 +2118,9 @@ function itemForm(it, defCat, defSub, pre) {
       <div><label>תת-קטגוריה</label><select id="isub"></select></div></div>
     <div class="grid2"><div><label>קוד יצרן / דגם</label><input id="im" value="${esc(it?.model || '')}" dir="ltr" placeholder="CAL-60120"></div>
       <div><label>ספק / מותג</label><input id="is" value="${esc(it?.supplier || '')}"></div></div>
-    <div class="grid2"><div><label>מידות</label><input id="id" value="${esc(it?.dims || '')}" placeholder="60×120 ס&quot;מ"></div>
+    <div class="grid2"><div><label>רוחב בתמונה (ס"מ)</label><input id="iwc" type="number" inputmode="decimal" value="${it?.wcm || pre?.wcm || ''}" placeholder="למשל 24"></div><div><label>גובה בתמונה (ס"מ)</label><input id="ihc" type="number" inputmode="decimal" value="${it?.hcm || pre?.hcm || ''}" placeholder="למשל 60"></div></div>
+    <div class="muted" style="font-size:12px;margin-top:2px">המידות האלה מאפשרות להניח את המוצר ב"📸 לנסות אצלי" בגודל האמיתי שלו.</div>
+    <div class="grid2"><div><label>מידות (כמו שכתוב)</label><input id="id" value="${esc(it?.dims || pre?.dims || '')}" placeholder="60×120 ס&quot;מ"></div>
       <div><label>צבע / גימור</label><input id="ico" value="${esc(it?.color || '')}" placeholder="אפור מט"></div></div>
     <div class="grid2"><div><label>מחיר</label><input id="ipr" value="${esc(it?.price || pre?.price || '')}" placeholder='120 ₪ למ"ר'></div>
       <div><label>קישור</label><input id="il" value="${esc(it?.link || pre?.link || '')}" inputmode="url" dir="ltr"></div></div>
@@ -2103,6 +2165,8 @@ function itemForm(it, defCat, defSub, pre) {
       refreshViews(); $('#aiId', b).style.display = '';
     };
     let newHash = '';
+    if (pre) for (const [id, k] of [['#is', 'supplier'], ['#im', 'model'], ['#ico', 'color'], ['#ino', 'note']]) if (pre[k] && !$(id, b).value) $(id, b).value = pre[k];
+    { const fill = () => { const p = parseDims($('#id', b).value); if (p.w && !$('#iwc', b).value) $('#iwc', b).value = p.w; if (p.h && !$('#ihc', b).value) $('#ihc', b).value = p.h; }; $('#id', b).onchange = fill; fill(); }
     if (pre?.img) { newImg = pre.img; newHash = await imgHash(pre.img); mainSrc = pre.img; refreshViews(); $('#aiId', b).style.display = ''; }
     const lnkUpd = () => { const v = $('#il', b).value.trim(), ok = /^https?:\/\//.test(v); $('#lnkOpen', b).style.display = ok ? '' : 'none'; $('#lnkAI', b).style.display = ok ? '' : 'none'; if (ok) $('#lnkOpen', b).href = v; };
     $('#il', b).oninput = lnkUpd; lnkUpd();
@@ -2150,7 +2214,7 @@ function itemForm(it, defCat, defSub, pre) {
     };
     const doSave = async () => {
       const name = $('#in', b).value.trim(); if (!name) return toast('צריך שם למוצר');
-      const d = { review: false, reviewWhy: [], pending: false, name, cat: $('#ic', b).value, sub: $('#isub', b).value, model: $('#im', b).value.trim(), supplier: $('#is', b).value.trim(), dims: $('#id', b).value.trim(), color: $('#ico', b).value.trim(), price: $('#ipr', b).value.trim(), link: $('#il', b).value.trim(), note: $('#ino', b).value.trim(), updated: Date.now() };
+      const d = { review: false, reviewWhy: [], pending: false, name, cat: $('#ic', b).value, sub: $('#isub', b).value, model: $('#im', b).value.trim(), supplier: $('#is', b).value.trim(), dims: $('#id', b).value.trim(), wcm: +$('#iwc', b).value || 0, hcm: +$('#ihc', b).value || 0, color: $('#ico', b).value.trim(), price: $('#ipr', b).value.trim(), link: $('#il', b).value.trim(), note: $('#ino', b).value.trim(), updated: Date.now() };
       if (newImg) { d.img = await putImg(newImg); d.ph = newHash || await imgHash(newImg); d.th = await makeThumb(newImg); d.cut = ''; d.cutTried = 0; }
       for (const a of newAngs) angIds.push(await putImg(a));
       d.angles = angIds; for (const r of removed) delImg(r);
@@ -2930,6 +2994,6 @@ async function doUpdate() {
   try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch {}
   try { const regs = await navigator.serviceWorker?.getRegistrations(); for (const r of regs || []) await r.unregister(); } catch {}
   // מושכים מחדש את כל הקבצים מהשרת, בלי זיכרון מטמון של הדפדפן
-  try { await Promise.all(['./', 'index.html', 'app.js', 'rules.js', 'plan.js', 'quote.js', 'quick.js', 'tester.js', 'sw.js', 'manifest.webmanifest', 'version.json', 'media/logo.png', 'apple-touch-icon.png'].map(u => fetch(u, { cache: 'reload' }).catch(() => {}))); } catch {}
+  try { await Promise.all(['./', 'index.html', 'app.js', 'rules.js', 'plan.js', 'quote.js', 'quick.js', 'tester.js', 'shot.js', 'sw.js', 'manifest.webmanifest', 'version.json', 'media/logo.png', 'apple-touch-icon.png'].map(u => fetch(u, { cache: 'reload' }).catch(() => {}))); } catch {}
   location.replace(location.pathname + '?v=' + Date.now());
 }
